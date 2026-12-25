@@ -18,9 +18,8 @@ export class IndexedDbVaultStore implements VaultStore {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
       const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(RECORD_KEY);
-      request.onsuccess = () => resolve((request.result as EncryptedVaultRecord | undefined) ?? null);
-      request.onerror = () => reject(request.error);
       request.onsuccess = () => { resolve((request.result as EncryptedVaultRecord | undefined) ?? null); db.close(); };
+      request.onerror = () => { db.close(); reject(request.error); };
     });
   }
 
