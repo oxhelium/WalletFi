@@ -93,7 +93,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       if (typeof messageValue !== "string") return { kind: "personal" as const, signer: String(signerValue ?? ""), message: "", error: "Requested signer does not match the active WalletFi account or message is missing.", blocked: true };
       try {
         const message = messageValue.startsWith("0x") ? toUtf8String(getBytes(messageValue)) : messageValue;
-        return { kind: "personal" as const, signer: String(signerValue ?? ""), message, error: null, blocked: false };
+        return { kind: "personal" as const, signer: String(signerValue ?? ""), message, error: signerValue ? null : "Requested signer does not match the active WalletFi account.", blocked: !signerValue };
       } catch {
         return { kind: "personal" as const, signer: String(signerValue ?? ""), message: messageValue, error: "Message is not valid UTF-8; raw hex is shown.", blocked: !signerValue };
       }
