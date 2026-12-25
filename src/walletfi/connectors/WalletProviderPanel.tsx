@@ -101,7 +101,9 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     if (method === "eth_signTypedData_v4") {
       try {
         const typed = typeof values[1] === "string" ? JSON.parse(values[1]) : values[1];
-        const signer = String(values[0] ?? "");\n        const validSigner = isAddress(signer) && getAddress(signer) === getAddress(account.address);\n        return { kind: "typed" as const, signer, typed, error: validSigner ? null : "Typed-data signer does not match the active WalletFi account.", blocked: !validSigner };
+        const signer = String(values[0] ?? "");
+        const validSigner = isAddress(signer) && getAddress(signer) === getAddress(account.address);
+        return { kind: "typed" as const, signer, typed, error: validSigner ? null : "Typed-data signer does not match the active WalletFi account.", blocked: !validSigner };
       } catch {
         return { kind: "typed" as const, signer: String(values[0] ?? ""), typed: null, error: "Typed data JSON is invalid.", blocked: true };
       }
