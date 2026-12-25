@@ -1,4 +1,4 @@
-import { Contract, Interface, JsonRpcProvider, formatUnits, getAddress, id, zeroPadValue } from "ethers";
+import { Interface, JsonRpcProvider, formatUnits, getAddress, id, zeroPadValue } from "ethers";
 import type { EvmNetwork, TrackedToken } from "../types";
 import type { WalletTransaction } from "../storage/vault-contract";
 
