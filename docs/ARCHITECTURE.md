@@ -35,7 +35,9 @@ BIP-39 128-bit entropy produces a 12-word phrase. Accounts derive using `m/44'/6
 - Session proposals are shown for explicit approval. Only configured EVM chains and the supported method allowlist are granted.
 - Signing and transaction requests are individually presented for approval. Private keys are derived locally from the unlocked recovery phrase and are never sent to the relay or a backend.
 - The current provider intentionally blocks unsupported signing methods, including `eth_sign`. It supports native `eth_sendTransaction`, `personal_sign`, `eth_signTypedData_v4`, and a limited set of read-only JSON-RPC calls.
-- This is an experimental browser wallet provider. Session persistence, reconnect behaviour, chain switching, request simulation, phishing detection, and independent security review remain production-hardening tasks.
+- WalletKit is initialized from the browser-persisted public Project ID and restores its persisted sessions when the dApp panel mounts again. The Project ID is not a secret; the recovery phrase/private key is never stored in this setting.
+- New session approvals include the HD accounts currently present in the wallet. Active-account changes emit `accountsChanged` for each session chain, with an empty list when the newly selected account was not approved for that chain. Requests remain blocked unless the selected account and requested chain are present in the session CAIP-10 account list. HD accounts added later require a fresh dApp approval.
+- This is an experimental browser wallet provider. Persistent-session restoration depends on WalletKit/browser storage, and live dApp compatibility, phishing detection, request simulation, and independent security review remain production-hardening tasks.
 
 ## dApp wallet improvements
 - WalletConnect QR scanning is performed locally in the browser with `qr-scanner`; manual URI entry remains supported.
