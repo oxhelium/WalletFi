@@ -13,7 +13,6 @@ import { removeSessionAccount } from "./dapp-session-permissions";
 type Props = {
   phrase: string;
   account: WalletAccount;
-  accounts: WalletAccount[];
   networks: EvmNetwork[];
 };
 
@@ -56,7 +55,7 @@ function rpcError(message: string) {
   return { code: 5000, message };
 }
 
-export default function WalletProviderPanel({ phrase, account, accounts, networks }: Props) {
+export default function WalletProviderPanel({ phrase, account, networks }: Props) {
   const projectId = (import.meta as ImportMeta & { env: { VITE_WALLETCONNECT_PROJECT_ID?: string } }).env.VITE_WALLETCONNECT_PROJECT_ID ?? "";
   const [uri, setUri] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
