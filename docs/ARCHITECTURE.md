@@ -36,3 +36,8 @@ BIP-39 128-bit entropy produces a 12-word phrase. Accounts derive using `m/44'/6
 - Signing and transaction requests are individually presented for approval. Private keys are derived locally from the unlocked recovery phrase and are never sent to the relay or a backend.
 - The current provider intentionally blocks unsupported signing methods, including `eth_sign`. It supports native `eth_sendTransaction`, `personal_sign`, `eth_signTypedData_v4`, and a limited set of read-only JSON-RPC calls.
 - This is an experimental browser wallet provider. Session persistence, reconnect behaviour, chain switching, request simulation, phishing detection, and independent security review remain production-hardening tasks.
+
+## dApp wallet improvements
+- WalletConnect QR scanning is performed locally in the browser with `qr-scanner`; manual URI entry remains supported.
+- dApps can request switching only to a chain already included in their approved EVM session. WalletFi emits a `chainChanged` event for that session.
+- Signing approvals display personal-sign message text or EIP-712 structured data before the user approves.
