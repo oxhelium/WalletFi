@@ -43,3 +43,10 @@ BIP-39 128-bit entropy produces a 12-word phrase. Accounts derive using `m/44'/6
 - WalletConnect QR scanning is performed locally in the browser with `qr-scanner`; manual URI entry remains supported.
 - dApps can request switching only to a chain already included in their approved EVM session. WalletFi emits a `chainChanged` event for that session.
 - Signing approvals display personal-sign message text or EIP-712 structured data before the user approves.
+
+
+## dApp session permissions
+- Active WalletConnect sessions display their protocol expiry and the EVM CAIP-10 accounts approved for each dApp.
+- Individual account permissions are revoked with WalletKit `updateSession`, preserving the remaining namespace fields. The last approved account for a chain is not removed in isolation; disconnect the complete session instead.
+- Session expiry is protocol-managed. WalletFi can request the WalletConnect `extendSession` operation, but does not promise an arbitrary user-selected expiry or a local timer-based extension.
+- A session update is sent to the peer and may not take effect in the dApp until it processes the update. If an account permission update fails or the peer behaves unexpectedly, disconnect the session.
