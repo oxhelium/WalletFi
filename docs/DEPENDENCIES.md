@@ -16,4 +16,4 @@ The connected GitHub integration available during this setup supports repository
 ## Dependency security process
 - CI runs `npm audit fix` for compatible updates, then `npm audit --audit-level=moderate`; it prints vulnerable package names, severity, dependency paths, and fix availability.\n- The root package manifest pins audited WalletConnect/Reown and Vite/Vitest releases and overrides vulnerable transitive `es-toolkit`, `semver`, and `zod` versions. These overrides are checked by the full typecheck/test/build pipeline because transitive package API compatibility must be verified.
 - Do not use `npm audit fix --force` without reviewing major-version changes and running the complete test/build suite.
-- This repository currently has no committed npm lockfile. Until a lockfile is added, npm may resolve different transitive versions on later installs; CI audit output must be reviewed for each dependency update.
+- CI commits the generated `package-lock.json` only after the audit gate, typecheck, tests, and production build all pass. Subsequent installs therefore use a reproducible dependency tree.
