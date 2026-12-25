@@ -29,7 +29,7 @@ export function decodeErc20Call(data: string): DecodedErc20Call | null {
     if (parsed.name === "transfer") {
       return {
         label: "ERC-20 transfer",
-        description: "এই call token contract-কে নির্দিষ্ট recipient-এ token পাঠাতে বলছে।",
+        description: "This call instructs the token contract to transfer tokens to a specified recipient.",
         fields: [{ name: "Recipient", value: address(args[0]) }, { name: "Amount", value: amount(args[1]) }],
         warning: null
       };
@@ -38,32 +38,32 @@ export function decodeErc20Call(data: string): DecodedErc20Call | null {
       const value = BigInt(args[1] as bigint);
       return {
         label: "ERC-20 approve",
-        description: "এই call spender-কে আপনার token balance থেকে transfer করার allowance দিতে বলছে।",
+        description: "This call grants a spender permission to transfer tokens from your balance.",
         fields: [{ name: "Spender", value: address(args[0]) }, { name: "Allowance", value: amount(value) }],
-        warning: value === UINT256_MAX ? "Unlimited allowance: spender contract আপনার এই token-এর সর্বোচ্চ অনুমোদিত পরিমাণ খরচ করতে পারবে।" : "Allowance পরে revoke বা কমাতে হতে পারে; spender contract বিশ্বাসযোগ্য কি না যাচাই করুন।"
+        warning: value === UINT256_MAX ? "Unlimited allowance: the spender contract may spend the maximum permitted amount of this token." : "You may need to revoke or reduce this allowance later. Verify that you trust the spender contract."
       };
     }
     if (parsed.name === "transferFrom") {
       return {
         label: "ERC-20 transferFrom",
-        description: "এই call allowance ব্যবহার করে অন্য account থেকে token সরাতে বলছে।",
+        description: "This call uses an allowance to transfer tokens from another account.",
         fields: [{ name: "From", value: address(args[0]) }, { name: "To", value: address(args[1]) }, { name: "Amount", value: amount(args[2]) }],
-        warning: "যে account-এর token সরানো হবে তার allowance এবং spender contract যাচাই করুন।"
+        warning: "Verify the token allowance and spender contract for the account being debited."
       };
     }
     if (parsed.name === "increaseAllowance" || parsed.name === "decreaseAllowance") {
       return {
         label: parsed.name === "increaseAllowance" ? "ERC-20 increase allowance" : "ERC-20 decrease allowance",
-        description: "এই call spender-এর token allowance পরিবর্তন করবে।",
+        description: "This call changes the spender's token allowance.",
         fields: [{ name: "Spender", value: address(args[0]) }, { name: "Allowance change", value: amount(args[1]) }],
-        warning: "এটি token spending permission পরিবর্তন করে; spender address যাচাই করুন।"
+        warning: "This changes token spending permissions. Verify the spender address."
       };
     }
     if (parsed.name === "permit") {
       const value = BigInt(args[2] as bigint);
       return {
         label: "ERC-20 permit signature submission",
-        description: "এই call EIP-2612 permit authorization contract-এ জমা দেবে; এটি allowance তৈরি বা পরিবর্তন করতে পারে।",
+        description: "This call submits an EIP-2612 permit authorization to a contract and may create or change an allowance.",
         fields: [
           { name: "Owner", value: address(args[0]) },
           { name: "Spender", value: address(args[1]) },
