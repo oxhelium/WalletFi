@@ -12,16 +12,16 @@ const sample: VaultPayload = {
 
 describe("encrypted vault", () => {
   it("round-trips the wallet payload without exposing plaintext in the record", async () => {
-    const record = await encryptVault(sample, "correct horse battery");
+    const record = await encryptVault(sample, "correct horse battery staple river mountain");
     expect(record.ciphertext).not.toContain(sample.recoveryPhrase);
     expect(record.kdf).toBe("PBKDF2-SHA256");
     expect(record.iterations).toBe(310_000);
-    await expect(decryptVault(record, "correct horse battery")).resolves.toEqual(sample);
+    await expect(decryptVault(record, "correct horse battery staple river mountain")).resolves.toEqual(sample);
   });
 
   it("rejects a wrong password", async () => {
-    const record = await encryptVault(sample, "correct horse battery");
-    await expect(decryptVault(record, "incorrect horse battery")).rejects.toThrow(/Incorrect password/);
+    const record = await encryptVault(sample, "correct horse battery staple river mountain");
+    await expect(decryptVault(record, "incorrect horse battery staple river mountain")).rejects.toThrow(/Incorrect password/);
   });
 
   it("rejects a weak password", async () => {
@@ -29,8 +29,8 @@ describe("encrypted vault", () => {
   });
 
   it("rejects a modified authentication tag or ciphertext", async () => {
-    const record = await encryptVault(sample, "correct horse battery");
+    const record = await encryptVault(sample, "correct horse battery staple river mountain");
     const altered = { ...record, ciphertext: record.ciphertext.slice(0, -4) + "AAAA" };
-    await expect(decryptVault(altered, "correct horse battery")).rejects.toThrow();
+    await expect(decryptVault(altered, "correct horse battery staple river mountain")).rejects.toThrow();
   });
 });
