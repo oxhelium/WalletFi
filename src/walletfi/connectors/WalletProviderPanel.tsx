@@ -444,6 +444,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
             {requestCalldataReview && <div className="decoded-call">
               <b>{requestCalldataReview.label}</b>
               <small>{requestCalldataReview.description}</small>
+              <small>Selector-based best-effort decode only; contract ABI/implementation independently verified নয়। একই selector অন্য অর্থেও ব্যবহার হতে পারে।</small>
               {requestCalldataReview.fields.map(field => <div key={field.name}><small>{field.name}</small><code>{field.value}</code></div>)}
               {requestCalldataReview.warning && <p className="warning">{requestCalldataReview.warning}</p>}
             </div>}
