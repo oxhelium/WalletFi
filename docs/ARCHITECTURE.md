@@ -6,7 +6,7 @@
 - `tokens`: chain-scoped token registry and per-token visibility state.
 - `providers`: EIP-1193 injected-provider adapter.
 - `security`: secret-handling rules and encrypted-vault boundary.
-- `connectors`: WalletConnect adapter will be isolated from local HD accounts.
+- `connectors`: external dApp-client WalletConnect and wallet-side Reown WalletKit are isolated from local HD accounts. The wallet-side provider gates session proposals and each signing/broadcast request.
 - `storage`: encrypted IndexedDB vault will own persistence; no plaintext secret storage.
 
 ## Network support
@@ -29,3 +29,10 @@ BIP-39 128-bit entropy produces a 12-word phrase. Accounts derive using `m/44'/6
 - Receive QR codes are generated locally from an EIP-681-style `ethereum:<address>@<chainId>` URI.
 - The QR encodes the selected chain ID and address only; it does not include an amount or token contract.
 - Always verify the receiving network before sharing the address. A QR code does not guarantee that a sender wallet supports the selected chain.
+
+## WalletConnect wallet-side provider
+- The dApp tab uses Reown WalletKit with a Project ID supplied by the wallet owner; no project ID is hardcoded.
+- Session proposals are shown for explicit approval. Only configured EVM chains and the supported method allowlist are granted.
+- Signing and transaction requests are individually presented for approval. Private keys are derived locally from the unlocked recovery phrase and are never sent to the relay or a backend.
+- The current provider intentionally blocks unsupported signing methods, including `eth_sign`. It supports native `eth_sendTransaction`, `personal_sign`, `eth_signTypedData_v4`, and a limited set of read-only JSON-RPC calls.
+- This is an experimental browser wallet provider. Session persistence, reconnect behaviour, chain switching, request simulation, phishing detection, and independent security review remain production-hardening tasks.
