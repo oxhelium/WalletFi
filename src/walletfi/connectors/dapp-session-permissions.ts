@@ -2,7 +2,7 @@
 export function removeSessionAccount(namespaces: any, caipAccount: string): any {
   if (typeof caipAccount !== "string") throw new Error("Invalid approved account.");
   const parts = caipAccount.split(":");
-  if (parts.length !== 3 || parts[0] !== "eip155" || !/^\\d+$/.test(parts[1]) || !/^0x[0-9a-fA-F]{40}$/.test(parts[2])) {
+  if (parts.length !== 3 || parts[0] !== "eip155" || !/^\d+$/.test(parts[1]) || !/^0x[0-9a-fA-F]{40}$/.test(parts[2])) {
     throw new Error("Invalid CAIP-10 EVM account.");
   }
   const eip155 = namespaces?.eip155;
