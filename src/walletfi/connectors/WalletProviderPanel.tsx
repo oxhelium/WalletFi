@@ -221,11 +221,11 @@ export default function WalletProviderPanel({ phrase, account, accounts, network
   }, []);
 
   useEffect(() => {
+    const wallet = walletRef.current;
+    if (!wallet) return;
     const previous = lastAccountAddressRef.current;
     if (previous.toLowerCase() === account.address.toLowerCase()) return;
     lastAccountAddressRef.current = account.address;
-    const wallet = walletRef.current;
-    if (!wallet) return;
     const activeSessions = Object.values(wallet.getActiveSessions?.() ?? {}) as any[];
     void (async () => {
       let delivered = 0;
@@ -248,7 +248,7 @@ export default function WalletProviderPanel({ phrase, account, accounts, network
         ? "dApp session-গুলোকে active account পরিবর্তনের event পাঠানো হয়েছে।"
         : "নতুন account এই session-গুলোতে অনুমোদিত নয়। dApp reconnect করে account অনুমোদন করুন।");
     })();
-  }, [account.address]);
+  }, [account.address, sessions]);
 
   async function pairDapp() {
     setBusy(true);
