@@ -65,7 +65,7 @@ export default function App() {
     await store.write(await encryptVault({...payload,networks,tokens,...extra},vaultPassword));
   }
   async function saveNewVault(){
-    if(password.trim().split(/\\s+/).filter(Boolean).length<6){setNotice("Use a strong wallet password containing at least 6 words.");return;}if(password!==confirmPassword){setNotice("The passwords do not match.");return;}
+    if(password.trim().split(/\s+/).filter(Boolean).length<6){setNotice("Use a strong wallet password containing at least 6 words.");return;}if(password!==confirmPassword){setNotice("The passwords do not match.");return;}
     if(!validateRecoveryPhrase(phrase)){setNotice("Recovery phrase invalid.");return;}setBusy(true);
     try{const first=deriveAccount(phrase,0),payload:VaultPayload={recoveryPhrase:phrase.trim().toLowerCase(),accounts:[{index:0,label:"Account 1"}],networks:defaults,tokens:[]};
       await store.write(await encryptVault(payload,password));setVaultPassword(password);setWalletPhrase(payload.recoveryPhrase);setTonMnemonic(undefined);setAccounts([first]);setActiveIndex(0);setNetworks(defaults);setTokens([]);setTransactions([]);setHasVault(true);setPassword("");setConfirmPassword("");setNotice("");setMode("wallet");
