@@ -155,6 +155,9 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       const chains = (requestedChains.length ? requestedChains : [...configured]).filter(chain => configured.has(chain));
       if (!chains.length) throw new Error("কোনো supported EVM chain পাওয়া যায়নি।");
       const requestedRequiredMethods = (required.methods ?? []) as string[];
+      const requestedRequiredEvents = (required.events ?? []) as string[];
+      const unsupportedEvents = requestedRequiredEvents.filter((event: string) => !["accountsChanged", "chainChanged"].includes(event));
+      if (unsupportedEvents.length) throw new Error("dApp-এর required event সমর্থিত নয়: " + unsupportedEvents.join(", "));
       const unsupportedMethods = requestedRequiredMethods.filter(method => !SUPPORTED_METHODS.includes(method as any));
       if (unsupportedMethods.length) throw new Error("dApp-এর required method সমর্থিত নয়: " + unsupportedMethods.join(", "));
       const requestedMethods = [...new Set([...(required.methods ?? []), ...(optional.methods ?? [])])] as string[];
