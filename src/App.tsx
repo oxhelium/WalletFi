@@ -62,7 +62,7 @@ export default function App() {
     if(!vaultPassword) throw new Error("Vault locked; unlock again to save settings.");
     const record=await store.read();if(!record)throw new Error("Wallet vault not found.");
     const payload=await decryptVault(record,vaultPassword);
-    await store.write(await encryptVault({...payload,networks,tokens,...extra},vaultPassword));
+    await store.write(await encryptVault({...payload,networks,tokens,...extra},vaultPassword,{allowLegacyPassword:true}));
   }
   async function saveNewVault(){
     if(password.trim().split(/\s+/).filter(Boolean).length<6){setNotice("Use a strong wallet password containing at least 6 words.");return;}if(password!==confirmPassword){setNotice("The passwords do not match.");return;}
