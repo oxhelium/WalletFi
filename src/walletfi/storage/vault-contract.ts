@@ -14,7 +14,7 @@ export interface WalletTransaction {
   hash: string;
   chainId: number;
   accountIndex: number;
-  direction: "sent";
+  direction: "sent" | "received";
   assetSymbol: string;
   amount: string;
   recipient: string;
