@@ -71,6 +71,26 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     return () => { mounted.current = false; };
   }, []);
 
+  useEffect(() => {
+    if (!scanOpen || !videoRef.current) return;
+    const scanner = new QrScanner(
+      videoRef.current,
+      result => {
+        setUri(result.data);
+        setScanOpen(false);
+        setNotice("QR code পড়া হয়েছে। Pair dApp চাপুন।");
+      },
+      { preferredCamera: "environment", highlightScanRegion: true, highlightCodeOutline: true }
+    );
+    scanner.start().catch(error => {
+      setNotice(error instanceof Error ? error.message : "Camera access failed.");
+    });
+    return () => {
+      scanner.stop();
+      scanner.destroy();
+    };
+  }, [scanOpen]);
+
   const requestReview = useMemo((): { review: DappTransactionReview | null; error: string | null } => {
     if (request?.params?.request?.method !== "eth_sendTransaction") return { review: null, error: null };
     const chainId = Number(String(request.params?.chainId ?? "").split(":").pop());
