@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { generateTonMnemonic, validateTonMnemonic, validateTonTransfer } from "../src/walletfi/ton/ton-wallet";
+import { createRecoveryPhrase } from "../src/walletfi/accounts/hd-wallet";
+import { deriveTonWallet, validateTonMnemonic, validateTonTransfer } from "../src/walletfi/ton/ton-wallet";
 
-describe("TON wallet primitives", () => {
-  it("generates a valid 24-word TON mnemonic", async () => {
-    const phrase = (await generateTonMnemonic()).join(" ");
-    expect(phrase.split(/\s+/)).toHaveLength(24);
+describe("TON multichain wallet primitives", () => {
+  it("derives a TON V4R2 account from the same 12-word BIP-39 phrase used by EVM", async () => {
+    const phrase = createRecoveryPhrase();
+    expect(phrase.split(/\s+/)).toHaveLength(12);
     expect(await validateTonMnemonic(phrase)).toBe(true);
+    const account = await deriveTonWallet(phrase);
+    expect(account.address).toMatch(/^UQ/);
   });
 
-  it("rejects incomplete or invalid TON mnemonics", async () => {
+  it("rejects incomplete or invalid recovery phrases", async () => {
     expect(await validateTonMnemonic("one two three")).toBe(false);
+    await expect(deriveTonWallet("one two three")).rejects.toThrow();
   });
 
   it("accepts a positive TON amount and a basechain address", () => {
