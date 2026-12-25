@@ -28,6 +28,10 @@ const SUPPORTED_METHODS = [
   "eth_getTransactionByHash",
   "eth_getTransactionReceipt",
   "eth_getTransactionCount",
+  "eth_getLogs",
+  "eth_getBlockByNumber",
+  "eth_getBlockByHash",
+  "eth_getStorageAt",
   "eth_gasPrice",
   "eth_maxPriorityFeePerGas",
   "eth_feeHistory"
@@ -36,7 +40,7 @@ const SUPPORTED_METHODS = [
 const READ_METHODS = new Set([
   "eth_chainId", "eth_blockNumber", "eth_call", "eth_estimateGas",
   "eth_getBalance", "eth_getCode", "eth_getTransactionByHash",
-  "eth_getTransactionReceipt", "eth_getTransactionCount", "eth_gasPrice",
+  "eth_getTransactionReceipt", "eth_getTransactionCount", "eth_getLogs", "eth_getBlockByNumber", "eth_getBlockByHash", "eth_getStorageAt", "eth_gasPrice",
   "eth_maxPriorityFeePerGas", "eth_feeHistory"
 ]);
 
@@ -205,6 +209,14 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     const { topic, id, params } = request;
     const method = params?.request?.method as string;
     const values = params?.request?.params ?? [];
+    const activeSession = walletRef.current.getActiveSessions?.()?.[topic];
+    const authorizedAddresses = (activeSession?.namespaces?.eip155?.accounts ?? []).map((item: string) => item.split(":").slice(2).join(":").toLowerCase());
+    if (!authorizedAddresses.includes(account.address.toLowerCase())) {
+      setRequest(null);
+      setNotice("এই session অন্য account-এর জন্য অনুমোদিত। সঠিক account নির্বাচন করে dApp-এ নতুন করে connect করুন।");
+      setBusy(false);
+      return;
+    }
     const chainId = Number(String(params?.chainId ?? "").split(":").pop());
     const network = networks.find(n => n.chainId === chainId);
     try {
@@ -335,6 +347,6 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       <button className="secondary" disabled={busy} onClick={() => disconnectSession(session.topic)}>Disconnect</button>
     </div>)}
     {notice && <p className="notice-inline" role="status">{notice}</p>}
-    <p className="fine">WalletConnect relay-এ encrypted protocol messages আদান-প্রদান হয়। Recovery phrase/private key WalletFi থেকে পাঠানো হয় না। dApp metadata যাচাই করুন; এই integration এখনো independent security audit করা হয়নি।</p>
+    <p className="fine">WalletConnect relay-এ encrypted protocol messages আদান-প্রদান হয়। Recovery phrase/private key WalletFi থেকে পাঠানো হয় না। dApp metadata যাচাই করুন; session অনুমোদিত account-এর সঙ্গে বাঁধা থাকে, account বদলালে reconnect করুন। এই integration এখনো independent security audit করা হয়নি।</p>
   </div>;
 }
