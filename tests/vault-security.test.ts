@@ -25,7 +25,7 @@ describe("encrypted vault", () => {
   });
 
   it("rejects a weak password", async () => {
-    await expect(encryptVault(sample, "short")).rejects.toThrow(/at least 10 characters/);
+    await expect(encryptVault(sample, "short")).rejects.toThrow(/at least 6 words/);
   });
 
   it("rejects a modified authentication tag or ciphertext", async () => {
