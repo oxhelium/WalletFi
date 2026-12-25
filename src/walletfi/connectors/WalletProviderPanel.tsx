@@ -210,14 +210,24 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     const method = params?.request?.method as string;
     const values = params?.request?.params ?? [];
     const activeSession = walletRef.current.getActiveSessions?.()?.[topic];
-    const authorizedAddresses = (activeSession?.namespaces?.eip155?.accounts ?? []).map((item: string) => item.split(":").slice(2).join(":").toLowerCase());
-    if (!authorizedAddresses.includes(account.address.toLowerCase())) {
+    const requestChain = String(params?.chainId ?? "");
+    const authorizedAccounts = (activeSession?.namespaces?.eip155?.accounts ?? []).map((item: string) => item.toLowerCase());
+    const requestedAccount = (requestChain + ":" + account.address).toLowerCase();
+    if (!authorizedAccounts.includes(requestedAccount)) {
+      try {
+        await walletRef.current.respondSessionRequest({
+          topic,
+          response: { id, jsonrpc: "2.0", error: rpcError("The approved account or chain is no longer active. Reconnect the dApp.") }
+        });
+      } catch {
+        // The session may already be expired or disconnected.
+      }
       setRequest(null);
-      setNotice("এই session অন্য account-এর জন্য অনুমোদিত। সঠিক account নির্বাচন করে dApp-এ নতুন করে connect করুন।");
+      setNotice("এই session-এর অনুমোদিত account/chain এখন active নয়। সঠিক account নির্বাচন করে dApp-এ নতুন করে connect করুন।");
       setBusy(false);
       return;
     }
-    const chainId = Number(String(params?.chainId ?? "").split(":").pop());
+    const chainId = Number(requestChain.split(":").pop());
     const network = networks.find(n => n.chainId === chainId);
     try {
       let result: unknown;
