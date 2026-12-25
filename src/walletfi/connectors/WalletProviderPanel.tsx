@@ -8,6 +8,7 @@ import { reviewDappTransaction, type DappTransactionReview } from "./dapp-transa
 import { getApprovedSwitchChain } from "./dapp-chain-switch";
 import { decodeErc20Call, type DecodedErc20Call } from "./dapp-calldata";
 import { buildAccountChangedEvents } from "./dapp-account-events";
+import { removeSessionAccount } from "./dapp-session-permissions";
 
 type Props = {
   phrase: string;
@@ -442,6 +443,35 @@ export default function WalletProviderPanel({ phrase, account, accounts, network
     }
   }
 
+  async function revokeSessionAccount(session: any, caipAccount: string) {
+    if (!walletRef.current) return;
+    setBusy(true);
+    try {
+      const namespaces = removeSessionAccount(session.namespaces, caipAccount);
+      await walletRef.current.updateSession({ topic: session.topic, namespaces });
+      refreshSessions(walletRef.current);
+      setNotice("নির্বাচিত account-এর dApp permission প্রত্যাহার করা হয়েছে। dApp update গ্রহণ না করা পর্যন্ত পরিবর্তনটি সম্পূর্ণ নাও হতে পারে।");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Account permission revoke failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function extendSession(topic: string) {
+    if (!walletRef.current) return;
+    setBusy(true);
+    try {
+      await walletRef.current.extendSession({ topic });
+      refreshSessions(walletRef.current);
+      setNotice("WalletConnect session expiry protocol অনুযায়ী বাড়ানো হয়েছে।");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Session extension failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disconnectSession(topic: string) {
     if (!walletRef.current) return;
     setBusy(true);
@@ -512,10 +542,25 @@ export default function WalletProviderPanel({ phrase, account, accounts, network
     </div>}
 
     <h3>Active dApp sessions</h3>
-    {!sessions.length ? <p className="muted">কোনো active dApp session নেই।</p> : sessions.map(session => <div className="network-row" key={session.topic}>
-      <div><b>{session.peer?.metadata?.name ?? "Connected dApp"}</b><small>{session.peer?.metadata?.url ?? session.topic}</small><small>{session.namespaces?.eip155?.chains?.join(", ") ?? ""}</small></div>
-      <button className="secondary" disabled={busy} onClick={() => disconnectSession(session.topic)}>Disconnect</button>
-    </div>)}
+    {!sessions.length ? <p className="muted">কোনো active dApp session নেই।</p> : sessions.map(session => {
+      const expiry = Number(session.expiry ?? 0);
+      const approvedAccounts = (session.namespaces?.eip155?.accounts ?? []) as string[];
+      return <div className="approval-card" key={session.topic}>
+        <b>{session.peer?.metadata?.name ?? "Connected dApp"}</b>
+        <small>{session.peer?.metadata?.url ?? session.topic}</small>
+        <small>Approved chains: {(session.namespaces?.eip155?.chains ?? []).join(", ") || "None"}</small>
+        <small>Session expiry: {expiry ? new Date(expiry * 1000).toLocaleString() : "Not supplied by WalletConnect"}</small>
+        <div className="tx-review"><b>Approved accounts ({approvedAccounts.length})</b>
+          {!approvedAccounts.length && <small>No EVM accounts currently approved.</small>}
+          {approvedAccounts.map((entry: string) => <div className="network-row" key={entry}>
+            <code>{entry}</code>
+            <button className="secondary" disabled={busy || approvedAccounts.filter((item: string) => item.split(":").slice(0,2).join(":") === entry.split(":").slice(0,2).join(":")).length <= 1} onClick={() => revokeSessionAccount(session, entry)}>Revoke</button>
+          </div>)}
+        </div>
+        <div className="actions"><button className="secondary" disabled={busy} onClick={() => extendSession(session.topic)}>Extend session</button><button className="secondary" disabled={busy} onClick={() => disconnectSession(session.topic)}>Disconnect</button></div>
+        <p className="fine">একটি chain-এ শেষ অনুমোদিত account সরাতে হলে পুরো session disconnect করুন। Account revoke করতে dApp-কে session update গ্রহণ করতে হবে; ব্যর্থ হলে পুরো session disconnect করুন।</p>
+      </div>;
+    })}
     {notice && <p className="notice-inline" role="status">{notice}</p>}
     <p className="fine">WalletConnect relay-এ encrypted protocol messages আদান-প্রদান হয়। Recovery phrase/private key WalletFi থেকে পাঠানো হয় না। dApp metadata যাচাই করুন; session অনুমোদিত account-এর সঙ্গে বাঁধা থাকে, account বদলালে reconnect করুন। এই integration এখনো independent security audit করা হয়নি।</p>
   </div>;
