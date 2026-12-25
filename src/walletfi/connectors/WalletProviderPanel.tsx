@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Core } from "@walletconnect/core";
 import { WalletKit } from "@reown/walletkit";
-import { HDNodeWallet, JsonRpcProvider, getAddress, getBytes } from "ethers";
+import { HDNodeWallet, JsonRpcProvider, getAddress, getBytes, isAddress, toUtf8String } from "ethers";
+import QrScanner from "qr-scanner";
 import type { EvmNetwork, WalletAccount } from "../types";
 import { reviewDappTransaction, type DappTransactionReview } from "./dapp-transaction-review";
 
@@ -16,6 +17,7 @@ type PendingRequest = any;
 
 const SUPPORTED_METHODS = [
   "eth_sendTransaction",
+  "wallet_switchEthereumChain",
   "personal_sign",
   "eth_signTypedData_v4",
   "eth_chainId",
@@ -52,6 +54,8 @@ function rpcError(message: string) {
 export default function WalletProviderPanel({ phrase, account, networks }: Props) {
   const [projectId, setProjectId] = useState("");
   const [uri, setUri] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState("Not initialized");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -77,6 +81,32 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       return { review: null, error: error instanceof Error ? error.message : "Transaction review failed." };
     }
   }, [request, networks, account.address]);
+
+  const requestMessageReview = useMemo(() => {
+    if (!request) return null;
+    const method = request.params?.request?.method;
+    const values = request.params?.request?.params ?? [];
+    if (method === "personal_sign") {
+      const signerValue = values.find((value: unknown) => typeof value === "string" && isAddress(value) && getAddress(value) === getAddress(account.address));
+      const messageValue = values.find((value: unknown) => value !== signerValue);
+      if (typeof messageValue !== "string") return { kind: "personal" as const, signer: String(signerValue ?? ""), message: "", error: "Message payload is missing." };
+      try {
+        const message = messageValue.startsWith("0x") ? toUtf8String(getBytes(messageValue)) : messageValue;
+        return { kind: "personal" as const, signer: String(signerValue ?? ""), message, error: null };
+      } catch {
+        return { kind: "personal" as const, signer: String(signerValue ?? ""), message: messageValue, error: "Message is not valid UTF-8; raw hex is shown." };
+      }
+    }
+    if (method === "eth_signTypedData_v4") {
+      try {
+        const typed = typeof values[1] === "string" ? JSON.parse(values[1]) : values[1];
+        return { kind: "typed" as const, signer: String(values[0] ?? ""), typed, error: null };
+      } catch {
+        return { kind: "typed" as const, signer: String(values[0] ?? ""), typed: null, error: "Typed data JSON is invalid." };
+      }
+    }
+    return null;
+  }, [request, account.address]);
 
   const requestedDetails = useMemo(() => {
     if (!proposal) return null;
@@ -248,10 +278,25 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         result = [getAddress(account.address)];
       } else if (method === "eth_chainId") {
         result = "0x" + chainId.toString(16);
+      } else if (method === "wallet_switchEthereumChain") {
+        const requested = values[0]?.chainId;
+        const targetChainId = typeof requested === "string" && requested.startsWith("0x") ? Number(BigInt(requested)) : Number(requested);
+        if (!Number.isSafeInteger(targetChainId) || !networks.some(item => item.chainId === targetChainId)) throw new Error("Requested chain is not configured in WalletFi.");
+        const session = walletRef.current.getActiveSessions?.()?.[topic];
+        const allowedChains = (session?.namespaces?.eip155?.accounts ?? []).map((item: string) => Number(item.split(":")[1]));
+        if (!allowedChains.includes(targetChainId)) throw new Error("This dApp session has not been approved for the requested chain. Disconnect and reconnect with that chain selected.");
+        await walletRef.current.emitSessionEvent({
+          topic,
+          event: { name: "chainChanged", data: targetChainId },
+          chainId: "eip155:" + targetChainId
+        });
+        result = null;
       } else if (method === "personal_sign") {
-        const address = getAddress(String(values[1] ?? values[0] ?? ""));
-        if (address !== getAddress(account.address)) throw new Error("Requested signer does not match the active WalletFi account.");
-        const message = String(values[0] ?? "");
+        const signerValue = values.find((value: unknown) => typeof value === "string" && isAddress(value) && getAddress(value) === getAddress(account.address));
+        if (!signerValue) throw new Error("Requested signer does not match the active WalletFi account.");
+        const messageValue = values.find((value: unknown) => value !== signerValue);
+        if (typeof messageValue !== "string") throw new Error("Signing message is missing.");
+        const message = messageValue;
         const signer = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/" + account.index);
         result = await signer.signMessage(message.startsWith("0x") ? getBytes(message) : message);
       } else if (method === "eth_signTypedData_v4") {
@@ -341,7 +386,8 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     <label className="field">Reown / WalletConnect Project ID<input value={projectId} onChange={e => setProjectId(e.target.value)} placeholder="নিজের Project ID"/></label>
     <div className="network-row"><div><b>Provider status</b><small>{status}</small></div><span className={walletRef.current ? "toggle on" : "toggle"}>{walletRef.current ? "Ready" : "Off"}</span></div>
     <label className="field">WalletConnect URI<input value={uri} onChange={e => setUri(e.target.value)} placeholder="wc:..."/></label>
-    <button className="primary" disabled={busy || !projectId.trim() || !uri.trim()} onClick={pairDapp}>{busy ? "Connecting…" : "Pair dApp"}</button>
+    <div className="actions"><button className="secondary" disabled={busy} onClick={() => setScanOpen(v => !v)}>{scanOpen ? "Close QR scanner" : "Scan dApp QR"}</button><button className="primary" disabled={busy || !projectId.trim() || !uri.trim()} onClick={pairDapp}>{busy ? "Connecting…" : "Pair dApp"}</button></div>
+    {scanOpen && <div className="qr-scanner-panel"><video ref={videoRef} muted playsInline/><p className="fine">Camera দিয়ে dApp-এর WalletConnect QR code স্ক্যান করুন।</p></div>}
 
     {requestedDetails && <div className="approval-card">
       <h3>Connection approval</h3>
@@ -372,8 +418,10 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
           {requestReview.review.contractCreation && <p className="warning">এটি একটি contract creation transaction। Bytecode যাচাই না করে অনুমোদন করবেন না।</p>}
         </>}
       </div>}
-      <pre className="request-json">{JSON.stringify(request.params?.request?.params ?? [], null, 2)}</pre>
-      <p className="warning">Approve করার আগে network, sender, recipient, native value, calldata এবং signature message যাচাই করুন। অনুমোদিত transaction/signature ফিরিয়ে নেওয়া যায় না।</p>
+      {requestMessageReview?.kind === "personal" && <div className="tx-review"><div><small>Signer</small><code>{requestMessageReview.signer}</code></div><div><small>Message to sign</small><pre className="request-json">{requestMessageReview.message}</pre></div>{requestMessageReview.error && <p className="warning">{requestMessageReview.error}</p>}</div>}
+      {requestMessageReview?.kind === "typed" && <div className="tx-review"><div><small>Signer</small><code>{requestMessageReview.signer}</code></div><div><small>Typed data (EIP-712)</small><pre className="request-json">{JSON.stringify(requestMessageReview.typed, null, 2)}</pre></div>{requestMessageReview.error && <p className="warning">{requestMessageReview.error}</p>}</div>}
+      {!requestMessageReview && <pre className="request-json">{JSON.stringify(request.params?.request?.params ?? [], null, 2)}</pre>}
+      <p className="warning">Approve করার আগে network, sender, recipient, native value, calldata এবং সম্পূর্ণ signing message যাচাই করুন। অনুমোদিত transaction/signature ফিরিয়ে নেওয়া যায় না।</p>
       <div className="actions"><button className="secondary" disabled={busy} onClick={rejectRequest}>Reject request</button><button className="primary" disabled={busy || (request.params?.request?.method === "eth_sendTransaction" && !!requestReview.error)} onClick={executeRequest}>Approve & execute</button></div>
     </div>}
 
