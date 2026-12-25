@@ -30,7 +30,6 @@ async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey>
 }
 
 export async function encryptVault(payload: VaultPayload, password: string): Promise<EncryptedVaultRecord> {
-  validateNewPassword(password);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(password, salt);
