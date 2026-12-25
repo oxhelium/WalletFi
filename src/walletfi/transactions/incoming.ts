@@ -65,3 +65,48 @@ export async function scanIncomingErc20Transfers(args: {
   }
   return found;
 }
+
+/**
+ * Scans a bounded recent block window for incoming native-coin transfers.
+ * Full blocks are requested only within the most recent 1,000 blocks.
+ */
+export async function scanIncomingNativeTransfers(args: {
+  provider: JsonRpcProvider;
+  network: EvmNetwork;
+  address: string;
+  accountIndex: number;
+  existing: WalletTransaction[];
+}): Promise<WalletTransaction[]> {
+  const { provider, network, address, accountIndex, existing } = args;
+  const recipient = getAddress(address);
+  const latest = await provider.getBlockNumber();
+  const fromBlock = Math.max(0, latest - 999);
+  const known = new Set(existing.map(tx => tx.id));
+  const found: WalletTransaction[] = [];
+  for (let height = fromBlock; height <= latest; height += 1) {
+    const block = await provider.getBlock(height, true);
+    if (!block) continue;
+    for (const tx of block.prefetchedTransactions) {
+      if (!tx.to || getAddress(tx.to) !== recipient || tx.value <= 0n) continue;
+      const idValue = network.chainId + ":native:" + tx.hash;
+      if (known.has(idValue)) continue;
+      const receipt = await provider.getTransactionReceipt(tx.hash);
+      if (!receipt || receipt.status !== 1) continue;
+      found.push({
+        id: idValue,
+        hash: tx.hash,
+        chainId: network.chainId,
+        accountIndex,
+        direction: "received",
+        assetSymbol: network.nativeCurrency.symbol,
+        amount: formatUnits(tx.value, network.nativeCurrency.decimals),
+        recipient: tx.from,
+        createdAt: Number(block.timestamp) * 1000,
+        status: "confirmed",
+        blockNumber: height
+      });
+      known.add(idValue);
+    }
+  }
+  return found;
+}
