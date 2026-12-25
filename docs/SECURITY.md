@@ -1,10 +1,23 @@
-# Security model
+# WalletFi Security Notes
 
-- The 12-word phrase is generated from 128 bits of browser cryptographic entropy.
-- HD accounts use the standard Ethereum BIP-44 path.
-- Vault encryption uses Web Crypto PBKDF2-SHA256 and AES-256-GCM with a fresh salt and IV.
-- The encrypted record is suitable for IndexedDB; the phrase is never stored in plaintext by the vault store.
-- WalletConnect is an external dApp connection transport; it is not the same as importing a locally controlled seed.
-- The UI must require re-authentication before revealing a stored phrase and should clear revealed words from component state when the reveal view closes.
+## Local key handling
+- Recovery phrases and derived signing keys are handled in the browser.
+- The encrypted vault is stored in IndexedDB.
+- Vault encryption uses PBKDF2-HMAC-SHA-256 (310,000 iterations) and AES-256-GCM with a fresh random salt and IV for each encryption.
+- WalletFi does not have a backend that receives recovery phrases or private keys.
+- Never enter a recovery phrase into a support chat, issue, analytics form, or third-party website.
 
-This is an implementation baseline, not an audit. Production release still requires review of threat models, browser extension injection, XSS/CSP, dependency integrity, transaction signing, clipboard handling, recovery UX, and independent audit.
+## Network and price providers
+- RPC endpoints receive public blockchain queries, including the active public wallet address when balances are refreshed.
+- Optional USD estimates query CoinGecko using coin IDs and token contract addresses. The wallet address and recovery phrase are not sent to CoinGecko.
+- Custom RPC endpoints are user-configured and should be trusted; an RPC operator can observe queries made to it.
+- Public price feeds may rate-limit, omit unlisted tokens, or return unavailable data. USD totals are estimates, not guaranteed execution prices.
+
+## Transaction safety
+- Transactions are signed locally and broadcast to the selected chain's RPC endpoint.
+- Blockchain transactions are irreversible. Confirm chain, recipient, asset, amount, and gas before signing.
+- Transaction history currently records sends initiated by this WalletFi installation. It is not a complete index of incoming transfers or historical wallet activity.
+- A transaction hash is retained in the encrypted vault after a successful broadcast where local storage is available.
+
+## Not audited
+WalletFi is a development project and has not undergone an independent security audit. Tests and CI checks do not replace an audit. Do not store or transact significant real funds with this build.
