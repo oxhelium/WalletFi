@@ -57,7 +57,7 @@ function rpcError(message: string) {
 }
 
 export default function WalletProviderPanel({ phrase, account, accounts, networks }: Props) {
-  const [projectId, setProjectId] = useState(() => window.localStorage.getItem("walletfi.reown.projectId") ?? "");
+  const projectId = (import.meta as ImportMeta & { env: { VITE_WALLETCONNECT_PROJECT_ID?: string } }).env.VITE_WALLETCONNECT_PROJECT_ID ?? "";
   const [uri, setUri] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -164,7 +164,7 @@ export default function WalletProviderPanel({ phrase, account, accounts, network
   }
 
   async function initialize() {
-    if (!projectId.trim()) throw new Error("Reown Project ID দিন।");
+    if (!projectId.trim()) throw new Error("WalletConnect remote pairing is unavailable until the app owner configures the project ID.");
     if (!/^[a-f0-9]{32,}$/i.test(projectId.trim())) throw new Error("Project ID format সঠিক নয়।");
     if (walletRef.current) return walletRef.current;
     if (walletInitRef.current) return walletInitRef.current;
@@ -296,7 +296,7 @@ export default function WalletProviderPanel({ phrase, account, accounts, network
         namespaces: {
           eip155: {
             chains,
-            accounts: chains.flatMap(chain => accounts.map(item => chain + ":" + getAddress(item.address))),
+            accounts: chains.map(chain => chain + ":" + getAddress(account.address)),
             methods,
             events: ["accountsChanged", "chainChanged"]
           }
@@ -488,8 +488,8 @@ export default function WalletProviderPanel({ phrase, account, accounts, network
 
   return <div className="tab-content">
     <h3>WalletFi dApp Provider</h3>
-    <p className="muted">এখানে WalletFi নিজেই WalletConnect wallet হিসেবে কাজ করবে। Reown Dashboard থেকে নিজের Project ID ব্যবহার করুন। প্রতিটি connection ও signing request-এ আপনার অনুমতি লাগবে।</p>
-    <label className="field">Reown / WalletConnect Project ID<input value={projectId} onChange={e => { setProjectId(e.target.value); if (e.target.value.trim()) window.localStorage.setItem("walletfi.reown.projectId", e.target.value.trim()); else window.localStorage.removeItem("walletfi.reown.projectId"); }} placeholder="নিজের Project ID"/></label>
+    <p className="muted">WalletFi can act as a WalletConnect wallet for dApps. Remote pairing is enabled only when the app owner configures a valid project ID. Each connection and signing request requires your approval.</p>
+    {!projectId.trim() && <p className="warning">Remote QR/deep-link pairing is temporarily unavailable. No project ID is requested from end users. Use an injected wallet connection where supported.</p>}
     <div className="network-row"><div><b>Provider status</b><small>{status}</small></div><span className={walletRef.current ? "toggle on" : "toggle"}>{walletRef.current ? "Ready" : "Off"}</span></div>
     <label className="field">WalletConnect URI<input value={uri} onChange={e => setUri(e.target.value)} placeholder="wc:..."/></label>
     <div className="actions"><button className="secondary" disabled={busy} onClick={() => setScanOpen(v => !v)}>{scanOpen ? "Close QR scanner" : "Scan dApp QR"}</button><button className="primary" disabled={busy || !projectId.trim() || !uri.trim()} onClick={pairDapp}>{busy ? "Connecting…" : "Pair dApp"}</button></div>
