@@ -15,13 +15,17 @@ describe("dApp transaction review", () => {
       from: address,
       to: "0x000000000000000000000000000000000000bEEF",
       value: "0xde0b6b3a7640000",
+      gas: "0x5208",
+      maxFeePerGas: "0x3b9aca00",
       data: "0xa9059cbb" + "00".repeat(32)
     }, network, address);
     expect(review.to).toBe("0x000000000000000000000000000000000000bEEF");
     expect(review.valueNative).toBe("1.0");
     expect(review.dataBytes).toBe(36);
     expect(review.functionSelector).toBe("0xa9059cbb");
-    expect(review.contractCreation).toBe(false);\n    expect(review.gasLimit).toBe("21000");\n    expect(review.estimatedMaxFeeNative).toBe("0.000021");
+    expect(review.contractCreation).toBe(false);
+    expect(review.gasLimit).toBe("21000");
+    expect(review.estimatedMaxFeeNative).toBe("0.000021");
   });
 
   it("rejects a sender that is not the active account", () => {
