@@ -15,7 +15,8 @@
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "@walletconnect/ethereum-provider": "^2.21.1"
+    "@walletconnect/ethereum-provider": "^2.21.1",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
@@ -23,6 +24,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "~5.7.2",
     "vite": "^6.0.7",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "@types/qrcode": "^1.5.5"
   }
 }
