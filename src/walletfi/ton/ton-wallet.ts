@@ -31,16 +31,10 @@ export async function deriveTonWallet(value: string) {
   const words = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!(await validateTonMnemonic(value))) throw new Error("Invalid recovery phrase. Use the WalletFi 12-word phrase or a legacy TON 24-word phrase.");
   const keys = words.length === 12
-    ? (() => { throw new Error("TON key derivation must be asynchronous."); })()
+    ? keyPairFromSeed(await deriveEd25519Path(Buffer.from(Mnemonic.fromPhrase(words.join(" ")).computeSeed().slice(2), "hex"), [44, 607, 0]))
     : await mnemonicToPrivateKey(words);
-  let keyPair = keys;
-  if (words.length === 12) {
-    const bip39Seed = Buffer.from(Mnemonic.fromPhrase(words.join(" ")).computeSeed().slice(2), "hex");
-    const childSeed = await deriveEd25519Path(bip39Seed, [44, 607, 0]);
-    keyPair = keyPairFromSeed(childSeed) as typeof keys;
-  }
-  const wallet = WalletContractV4.create({ workchain: 0, publicKey: keyPair.publicKey });
-  return { address: wallet.address.toString({ bounceable: false, urlSafe: true }), keys: keyPair, wallet };
+  const wallet = WalletContractV4.create({ workchain: 0, publicKey: keys.publicKey });
+  return { address: wallet.address.toString({ bounceable: false, urlSafe: true }), keys, wallet };
 }
 
 export function createTonClient(network: TonNetwork): TonClient {
