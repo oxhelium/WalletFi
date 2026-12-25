@@ -73,14 +73,6 @@ export default function App() {
     }catch(e){setNotice(e instanceof Error?e.message:"Wallet unlock failed.");}
     finally{setBusy(false);}
   }
-  async function persistAccounts(next:WalletAccount[]){
-    const record=await store.read();
-    if(!record)throw new Error("Wallet vault missing. Please unlock again.");
-    const payload=await decryptVault(record,unlockPasswordForSession.current);
-    await store.write(await encryptVault({...payload,accounts:next.map(a=>({index:a.index,label:a.label}))},unlockPasswordForSession.current));
-    setAccounts(next);
-  }
-  const unlockPasswordForSession={current:""};
   async function addAccount(){
     const nextIndex=Math.max(-1,...accounts.map(a=>a.index))+1;
     const next=[...accounts,deriveAccount(walletPhrase,nextIndex)];
