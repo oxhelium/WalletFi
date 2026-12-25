@@ -364,6 +364,9 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
           <div><small>From</small><code>{requestReview.review.from}</code></div>
           <div><small>To</small><code>{requestReview.review.to ?? "Contract creation (no recipient)"}</code></div>
           <div><small>Native value</small><b>{requestReview.review.valueNative} {networks.find(n => n.chainId === requestReview.review?.chainId)?.nativeCurrency.symbol}</b></div>
+          <div><small>Gas limit</small><b>{requestReview.review.gasLimit ?? "RPC will estimate"}</b></div>
+          <div><small>Max fee per gas</small><b>{requestReview.review.maxFeePerGas ? requestReview.review.maxFeePerGas + " wei" : requestReview.review.gasPrice ? requestReview.review.gasPrice + " wei (gas price)" : "RPC default"}</b></div>
+          <div><small>Estimated maximum network fee</small><b>{requestReview.review.estimatedMaxFeeNative ?? "Not supplied; final fee depends on network estimation"} {networks.find(n => n.chainId === requestReview.review?.chainId)?.nativeCurrency.symbol}</b></div>
           <div><small>Contract data</small><b>{requestReview.review.dataBytes} bytes{requestReview.review.functionSelector ? " · selector " + requestReview.review.functionSelector : ""}</b></div>
           {requestReview.review.dataBytes > 0 && <pre className="request-json">{requestReview.review.data}</pre>}
           {requestReview.review.contractCreation && <p className="warning">এটি একটি contract creation transaction। Bytecode যাচাই না করে অনুমোদন করবেন না।</p>}
