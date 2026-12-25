@@ -6,4 +6,19 @@ export interface VaultPayload {
   accounts: Array<{ index: number; label: string }>;
   networks?: import("../types").EvmNetwork[];
   tokens?: import("../types").TrackedToken[];
+  transactions?: WalletTransaction[];
+}
+
+export interface WalletTransaction {
+  id: string;
+  hash: string;
+  chainId: number;
+  accountIndex: number;
+  direction: "sent";
+  assetSymbol: string;
+  amount: string;
+  recipient: string;
+  createdAt: number;
+  status: "pending" | "confirmed" | "failed";
+  blockNumber?: number;
 }
