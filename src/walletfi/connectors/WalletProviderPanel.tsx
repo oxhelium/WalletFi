@@ -3,6 +3,7 @@ import { Core } from "@walletconnect/core";
 import { WalletKit } from "@reown/walletkit";
 import { HDNodeWallet, JsonRpcProvider, getAddress, getBytes } from "ethers";
 import type { EvmNetwork, WalletAccount } from "../types";
+import { reviewDappTransaction, type DappTransactionReview } from "./dapp-transaction-review";
 
 type Props = {
   phrase: string;
@@ -64,6 +65,18 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+
+  const requestReview = useMemo((): { review: DappTransactionReview | null; error: string | null } => {
+    if (request?.params?.request?.method !== "eth_sendTransaction") return { review: null, error: null };
+    const chainId = Number(String(request.params?.chainId ?? "").split(":").pop());
+    const network = networks.find(item => item.chainId === chainId);
+    if (!network) return { review: null, error: "Requested chain is not configured in WalletFi." };
+    try {
+      return { review: reviewDappTransaction(request.params?.request?.params?.[0], network, account.address), error: null };
+    } catch (error) {
+      return { review: null, error: error instanceof Error ? error.message : "Transaction review failed." };
+    }
+  }, [request, networks, account.address]);
 
   const requestedDetails = useMemo(() => {
     if (!proposal) return null;
@@ -253,13 +266,11 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       } else if (method === "eth_sendTransaction") {
         if (!network) throw new Error("Requested chain is not configured in WalletFi.");
         const tx = values[0] ?? {};
-        if (getAddress(String(tx.from ?? "")) !== getAddress(account.address)) throw new Error("Transaction sender does not match the active WalletFi account.");
-        if (tx.chainId !== undefined && Number(tx.chainId) !== chainId && Number(tx.chainId) !== parseInt(String(tx.chainId), 16)) {
-          throw new Error("Transaction chain ID does not match the session chain.");
-        }
+        reviewDappTransaction(tx, network, account.address);
         const provider = new JsonRpcProvider(network.rpcUrls[0], network.chainId);
         const signer = HDNodeWallet.fromPhrase(phrase, undefined, "m/44'/60'/0'/0/" + account.index).connect(provider);
-        const { from: _from, ...transaction } = tx;
+        const transaction = { ...tx, chainId: network.chainId };
+        delete transaction.from;
         const sent = await signer.sendTransaction(transaction);
         result = sent.hash;
       } else if (READ_METHODS.has(method)) {
@@ -346,9 +357,21 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       <h3>Wallet request approval</h3>
       <b>{request.params?.request?.method ?? "Unknown method"}</b>
       <small>Chain: {request.params?.chainId ?? "Unknown"}</small>
+      {request.params?.request?.method === "eth_sendTransaction" && <div className="tx-review">
+        {requestReview.error && <p className="warning">{requestReview.error}</p>}
+        {requestReview.review && <>
+          <div><small>Network</small><b>{requestReview.review.networkName} · Chain {requestReview.review.chainId}</b></div>
+          <div><small>From</small><code>{requestReview.review.from}</code></div>
+          <div><small>To</small><code>{requestReview.review.to ?? "Contract creation (no recipient)"}</code></div>
+          <div><small>Native value</small><b>{requestReview.review.valueNative} {networks.find(n => n.chainId === requestReview.review?.chainId)?.nativeCurrency.symbol}</b></div>
+          <div><small>Contract data</small><b>{requestReview.review.dataBytes} bytes{requestReview.review.functionSelector ? " · selector " + requestReview.review.functionSelector : ""}</b></div>
+          {requestReview.review.dataBytes > 0 && <pre className="request-json">{requestReview.review.data}</pre>}
+          {requestReview.review.contractCreation && <p className="warning">এটি একটি contract creation transaction। Bytecode যাচাই না করে অনুমোদন করবেন না।</p>}
+        </>}
+      </div>}
       <pre className="request-json">{JSON.stringify(request.params?.request?.params ?? [], null, 2)}</pre>
-      <p className="warning">Approve করার আগে method, address, message, amount এবং destination যাচাই করুন। অনুমোদিত signature/transaction ফিরিয়ে নেওয়া যায় না।</p>
-      <div className="actions"><button className="secondary" disabled={busy} onClick={rejectRequest}>Reject request</button><button className="primary" disabled={busy} onClick={executeRequest}>Approve & execute</button></div>
+      <p className="warning">Approve করার আগে network, sender, recipient, native value, calldata এবং signature message যাচাই করুন। অনুমোদিত transaction/signature ফিরিয়ে নেওয়া যায় না।</p>
+      <div className="actions"><button className="secondary" disabled={busy} onClick={rejectRequest}>Reject request</button><button className="primary" disabled={busy || (request.params?.request?.method === "eth_sendTransaction" && !!requestReview.error)} onClick={executeRequest}>Approve & execute</button></div>
     </div>}
 
     <h3>Active dApp sessions</h3>
