@@ -21,7 +21,7 @@ describe("dApp transaction review", () => {
     expect(review.valueNative).toBe("1.0");
     expect(review.dataBytes).toBe(36);
     expect(review.functionSelector).toBe("0xa9059cbb");
-    expect(review.contractCreation).toBe(false);
+    expect(review.contractCreation).toBe(false);\n    expect(review.gasLimit).toBe("21000");\n    expect(review.estimatedMaxFeeNative).toBe("0.000021");
   });
 
   it("rejects a sender that is not the active account", () => {
