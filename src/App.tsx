@@ -9,7 +9,7 @@ import type { VaultPayload, WalletTransaction } from "./walletfi/storage/vault-c
 import type { WalletAccount, EvmNetwork, TrackedToken } from "./walletfi/types";
 import { sendWalletAsset } from "./walletfi/transactions/send";
 import { scanIncomingErc20Transfers, scanIncomingNativeTransfers } from "./walletfi/transactions/incoming";
-import { connectWalletConnect } from "./walletfi/connectors/walletconnect";
+import { connectInjectedProvider } from "./walletfi/providers/eip1193";
 import QRCode from "qrcode";
 import { buildReceiveUri } from "./walletfi/receive/qr";
 import { fetchPortfolioPrices, usdValue } from "./walletfi/prices/coingecko";
@@ -43,7 +43,7 @@ export default function App() {
   const [prices,setPrices]=useState<Record<string,number>>({}),[loadingPrices,setLoadingPrices]=useState(false);
   const [sendNetwork,setSendNetwork]=useState(1),[sendToken,setSendToken]=useState("native"),[recipient,setRecipient]=useState(""),[sendAmount,setSendAmount]=useState(""),[txHash,setTxHash]=useState(""),[sendConfirmed,setSendConfirmed]=useState(false);
   const [receiveNetwork,setReceiveNetwork]=useState(1),[receiveQr,setReceiveQr]=useState("");
-  const [wcProjectId,setWcProjectId]=useState(""),[wcAccount,setWcAccount]=useState(""),[wcStatus,setWcStatus]=useState("Not connected");
+  const [wcAccount,setWcAccount]=useState(""),[wcStatus,setWcStatus]=useState("Not connected");
   const [externalProvider,setExternalProvider]=useState<Eip1193Provider|null>(null);
   const [transactions,setTransactions]=useState<WalletTransaction[]>([]),[refreshingHistory,setRefreshingHistory]=useState(false);
   useEffect(()=>{let alive=true;store.read().then(r=>{if(alive){setHasVault(!!r);setMode("welcome");}}).catch(()=>{if(alive){setNotice("Local wallet storage is unavailable.");setMode("welcome");}});return()=>{alive=false;};},[]);
@@ -115,15 +115,18 @@ export default function App() {
     }finally{setBusy(false);}
   }
   async function connectExternalWallet(){
-    setBusy(true);try{
-      const provider=await connectWalletConnect({projectId:wcProjectId,chains:networks.map(n=>n.chainId)});
-      const result=await provider.request({method:"eth_accounts"});
-      if(!Array.isArray(result)||typeof result[0]!=="string")throw new Error("WalletConnect session returned no account.");
-      setExternalProvider(provider);setWcAccount(result[0]);setWcStatus("Connected");
-      provider.on?.("accountsChanged",(items)=>{if(Array.isArray(items)&&typeof items[0]==="string")setWcAccount(items[0]);else{setWcAccount("");setWcStatus("Disconnected");}});
-      provider.on?.("disconnect",()=>{setWcAccount("");setWcStatus("Disconnected");setExternalProvider(null);});
-      setNotice("External WalletConnect session connected.");
-    }catch(e){setNotice(e instanceof Error?e.message:"WalletConnect failed.");}finally{setBusy(false);}
+    setBusy(true);
+    try{
+      const injected=(window as Window & { ethereum?: Eip1193Provider }).ethereum;
+      if(!injected)throw new Error("No injected EVM wallet was detected. Open WalletFi inside MetaMask or another compatible wallet browser.");
+      const accounts=await connectInjectedProvider(injected);
+      if(!accounts.length)throw new Error("The wallet did not return an authorized account.");
+      setExternalProvider(injected);setWcAccount(getAddress(accounts[0]));setWcStatus("Connected · Injected wallet");
+      injected.on?.("accountsChanged",(items)=>{if(Array.isArray(items)&&typeof items[0]==="string"){setWcAccount(getAddress(items[0]));setWcStatus("Connected · Injected wallet");}else{setWcAccount("");setWcStatus("Disconnected");}});
+      injected.on?.("disconnect",()=>{setWcAccount("");setWcStatus("Disconnected");setExternalProvider(null);});
+      setNotice("External injected wallet connected. This does not authorize transactions.");
+    }catch(e){setNotice(e instanceof Error?e.message:"Injected wallet connection failed.");}
+    finally{setBusy(false);}
   }
   async function disconnectExternalWallet(){
     try{const p=externalProvider as (Eip1193Provider&{disconnect?:()=>Promise<void>})|null;await p?.disconnect?.();}
@@ -197,12 +200,12 @@ export default function App() {
         <p className="fine">History includes WalletFi sends and recent incoming ERC-20 Transfer logs (10,000 blocks) and native-coin transfers (1,000 blocks) per network. Older activity is not indexed.</p>
       </div>}
       <div style={{display:tab==="dapps"?"block":"none"}}><WalletProviderPanel phrase={walletPhrase} account={active} accounts={accounts} networks={networks}/></div>
-      {tab==="connect"&&<div className="tab-content"><h3>WalletConnect</h3><p className="muted">অন্য wallet বা dApp-এর সঙ্গে WalletConnect session তৈরি করুন। WalletConnect Cloud থেকে নিজের Project ID ব্যবহার করুন।</p>
-        <label className="field">WalletConnect Project ID<input value={wcProjectId} onChange={e=>setWcProjectId(e.target.value)} placeholder="Your WalletConnect project ID"/></label>
-        <div className="network-row"><div><b>Session status</b><small>{wcStatus}</small></div><span className={wcAccount?"toggle on":"toggle"}>{wcAccount?"Connected":"Not connected"}</span></div>
+      {tab==="connect"&&<div className="tab-content"><h3>Connect an External Wallet</h3><p className="muted">Connect an injected EVM wallet such as MetaMask from its in-app browser or a compatible browser extension. No project ID is required.</p>
+        <div className="network-row"><div><b>Connection status</b><small>{wcStatus}</small></div><span className={wcAccount?"toggle on":"toggle"}>{wcAccount?"Connected":"Not connected"}</span></div>
         {wcAccount&&<div className="address"><small>External wallet account</small><code>{wcAccount}</code></div>}
-        {!externalProvider?<button className="primary" disabled={busy||!wcProjectId.trim()} onClick={connectExternalWallet}>Connect external wallet</button>:<button className="secondary" onClick={disconnectExternalWallet}>Disconnect session</button>}
-        <p className="fine">WalletConnect sessionটি external wallet-এর; এটি আপনার WalletFi local account থেকে আলাদা।</p>
+        {!externalProvider?<button className="primary" disabled={busy} onClick={connectExternalWallet}>Connect injected wallet</button>:<button className="secondary" onClick={disconnectExternalWallet}>Disconnect wallet</button>}
+        <p className="fine">Connecting only shares the account address. Every transaction and signature still requires a separate wallet confirmation.</p>
+        <p className="warning">QR and remote mobile-wallet pairing are unavailable until the app owner configures a valid WalletConnect/Reown project ID. End users are never asked to enter one.</p>
       </div>}
       {tab==="assets"&&<div className="tab-content"><div className="row-between"><div><h3>Assets</h3><small className="portfolio-total">{Object.keys(prices).length?Object.entries(balances).reduce((sum,[key,value])=>sum+usdValue(value,prices[key]),0).toLocaleString(undefined,{style:"currency",currency:"USD",maximumFractionDigits:2}):"USD estimates unavailable"}{loadingPrices?" · updating prices":""}</small></div><button className="secondary" disabled={loadingBalances} onClick={refreshAssets}><RefreshCw size={14}/> {loadingBalances?"Loading…":"Refresh balances & prices"}</button></div>{networks.map(n=><div className="asset-network" key={n.chainId}><h4>{n.name}</h4><div className="asset-row"><div><b>{n.nativeCurrency.symbol}</b><small>Native asset</small></div><div className="asset-values"><strong>{balances[n.chainId+":native"]??"—"}</strong><small>{prices[n.chainId+":native"]!==undefined&&balances[n.chainId+":native"]&&balances[n.chainId+":native"]!=="RPC unavailable"?usdValue(balances[n.chainId+":native"],prices[n.chainId+":native"]).toLocaleString(undefined,{style:"currency",currency:"USD",maximumFractionDigits:2}):"Price unavailable"}</small></div></div>{tokens.filter(t=>t.chainId===n.chainId&&t.enabled).map(t=><div className="asset-row" key={t.address}><div><b>{t.symbol}</b><small>{t.name}</small></div><div className="asset-values"><strong>{balances[n.chainId+":"+t.address.toLowerCase()]??"—"}</strong><small>{prices[n.chainId+":"+t.address.toLowerCase()]!==undefined&&balances[n.chainId+":"+t.address.toLowerCase()]&&balances[n.chainId+":"+t.address.toLowerCase()]!=="Unavailable"?usdValue(balances[n.chainId+":"+t.address.toLowerCase()],prices[n.chainId+":"+t.address.toLowerCase()]).toLocaleString(undefined,{style:"currency",currency:"USD",maximumFractionDigits:2}):"Price unavailable"}</small></div></div>)}</div>)}<p className="fine">Balances come from your configured RPC. USD estimates use CoinGecko public prices; unsupported assets, missing market data or API limits show “Price unavailable”.</p></div>}
       {tab==="networks"&&<div className="tab-content"><h3>Supported EVM Networks</h3><p className="muted">Built-in network list এবং custom EVM chain যোগ করুন। Custom RPC-এর Chain ID যাচাই করা হয়।</p>{networks.map(n=><div className="network-row" key={n.chainId}><div><b>{n.name}</b><small>Chain ID: {n.chainId} · {n.nativeCurrency.symbol}</small></div><button className="icon-button" title="Remove network" onClick={()=>removeNetwork(n.chainId)}><Trash2 size={15}/></button></div>)}<h3>Add Custom Network</h3><div className="form-grid"><label className="field">Chain ID<input value={networkForm.chainId} onChange={e=>setNetworkForm({...networkForm,chainId:e.target.value})} placeholder="e.g. 11155111"/></label><label className="field">Network name<input value={networkForm.name} onChange={e=>setNetworkForm({...networkForm,name:e.target.value})} placeholder="Sepolia"/></label><label className="field">Native symbol<input value={networkForm.symbol} onChange={e=>setNetworkForm({...networkForm,symbol:e.target.value})} placeholder="ETH"/></label><label className="field">Currency name<input value={networkForm.currencyName} onChange={e=>setNetworkForm({...networkForm,currencyName:e.target.value})} placeholder="Ether"/></label><label className="field full">RPC URL<input value={networkForm.rpc} onChange={e=>setNetworkForm({...networkForm,rpc:e.target.value})} placeholder="https://..."/></label><label className="field full">Block explorer URL (optional)<input value={networkForm.explorer} onChange={e=>setNetworkForm({...networkForm,explorer:e.target.value})} placeholder="https://..."/></label><label className="field">Decimals<input value={networkForm.decimals} onChange={e=>setNetworkForm({...networkForm,decimals:e.target.value})}/></label></div><button className="primary" disabled={busy} onClick={addCustomNetwork}>Verify & Add Network</button></div>}
