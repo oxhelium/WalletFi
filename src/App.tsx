@@ -35,7 +35,7 @@ export default function App() {
   const [networks,setNetworks]=useState<EvmNetwork[]>(defaults),[tokens,setTokens]=useState<TrackedToken[]>([]),[tab,setTab]=useState<Tab>("assets");
   const [selectedChain,setSelectedChain]=useState(1),[tokenAddress,setTokenAddress]=useState(""),[networkForm,setNetworkForm]=useState({chainId:"",name:"",symbol:"",currencyName:"",rpc:"",explorer:"",decimals:"18"});
   const [balances,setBalances]=useState<Record<string,string>>({}),[loadingBalances,setLoadingBalances]=useState(false);
-  const [sendNetwork,setSendNetwork]=useState(1),[sendToken,setSendToken]=useState("native"),[recipient,setRecipient]=useState(""),[sendAmount,setSendAmount]=useState(""),[txHash,setTxHash]=useState("");
+  const [sendNetwork,setSendNetwork]=useState(1),[sendToken,setSendToken]=useState("native"),[recipient,setRecipient]=useState(""),[sendAmount,setSendAmount]=useState(""),[txHash,setTxHash]=useState(""),[sendConfirmed,setSendConfirmed]=useState(false);
   const [wcProjectId,setWcProjectId]=useState(""),[wcAccount,setWcAccount]=useState(""),[wcStatus,setWcStatus]=useState("Not connected");
   const [externalProvider,setExternalProvider]=useState<Eip1193Provider|null>(null);
   useEffect(()=>{let alive=true;store.read().then(r=>{if(alive){setHasVault(!!r);setMode("welcome");}}).catch(()=>{if(alive){setNotice("Local wallet storage is unavailable.");setMode("welcome");}});return()=>{alive=false;};},[]);
@@ -85,12 +85,13 @@ export default function App() {
   async function toggleToken(token:TrackedToken){const next=tokens.map(t=>t.chainId===token.chainId&&t.address.toLowerCase()===token.address.toLowerCase()?{...t,enabled:!t.enabled}:t);setTokens(next);try{await writeVault({tokens:next});setNotice(token.symbol+(token.enabled?" Assets থেকে লুকানো হয়েছে.":" Assets-এ দেখানো হবে."));}catch(e){setNotice(e instanceof Error?e.message:"Token setting save failed.");}}
   async function submitTransfer(){
     if(!active) return;setBusy(true);setTxHash("");
+    if(!sendConfirmed){setNotice("প্রথমে network, recipient ও amount যাচাই করে confirmation দিন.");return;}
     try{
       const n=networks.find(x=>x.chainId===sendNetwork);if(!n)throw new Error("Select a network.");
       const token=sendToken==="native"?undefined:tokens.find(t=>t.chainId===sendNetwork&&t.address.toLowerCase()===sendToken.toLowerCase());
       if(sendToken!=="native"&&!token)throw new Error("Selected token is not available on this network.");
       const hash=await sendWalletAsset({phrase:walletPhrase,accountIndex:active.index,network:n,recipient,amount:sendAmount,token});
-      setTxHash(hash);setRecipient("");setSendAmount("");setNotice("Transaction submitted. Check the block explorer for confirmation.");
+      setTxHash(hash);setRecipient("");setSendAmount("");setSendConfirmed(false);setNotice("Transaction submitted. Check the block explorer for confirmation.");
     }catch(e){setNotice(e instanceof Error?e.message:"Transaction failed.");}finally{setBusy(false);}
   }
   async function connectExternalWallet(){
@@ -128,9 +129,10 @@ export default function App() {
       {tab==="send"&&<div className="tab-content"><h3>Send Assets</h3><p className="muted">এই wallet-এর recovery phrase থেকে locally key derive করে transaction sign হবে। Secret server-এ পাঠানো হয় না।</p>
         <label className="field">Network<select value={sendNetwork} onChange={e=>{setSendNetwork(Number(e.target.value));setSendToken("native");}}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name}</option>)}</select></label>
         <label className="field">Asset<select value={sendToken} onChange={e=>setSendToken(e.target.value)}><option value="native">{networks.find(n=>n.chainId===sendNetwork)?.nativeCurrency.symbol??"Native coin"}</option>{tokens.filter(t=>t.chainId===sendNetwork&&t.enabled).map(t=><option key={t.address} value={t.address}>{t.symbol} · {t.name}</option>)}</select></label>
-        <label className="field">Recipient address<input value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="0x..."/></label>
-        <label className="field">Amount<input inputMode="decimal" value={sendAmount} onChange={e=>setSendAmount(e.target.value)} placeholder="0.0"/></label>
-        <button className="primary" disabled={busy||!recipient||!sendAmount} onClick={submitTransfer}>{busy?"Submitting…":"Review & Send"}</button>
+        <label className="field">Recipient address<input value={recipient} onChange={e=>{setRecipient(e.target.value);setSendConfirmed(false);}} placeholder="0x..."/></label>
+        <label className="field">Amount<input inputMode="decimal" value={sendAmount} onChange={e=>{setSendAmount(e.target.value);setSendConfirmed(false);}} placeholder="0.0"/></label>
+        <label className="confirm-send"><input type="checkbox" checked={sendConfirmed} onChange={e=>setSendConfirmed(e.target.checked)}/> আমি network, recipient address ও amount যাচাই করেছি।</label>
+        <button className="primary" disabled={busy||!recipient||!sendAmount||!sendConfirmed} onClick={submitTransfer}>{busy?"Submitting…":"Review & Send"}</button>
         {txHash&&<div className="tx-result"><b>Transaction submitted</b><code>{txHash}</code>{networks.find(n=>n.chainId===sendNetwork)?.blockExplorerUrls?.[0]&&<a href={networks.find(n=>n.chainId===sendNetwork)!.blockExplorerUrls![0]+"/tx/"+txHash} target="_blank" rel="noreferrer">View transaction ↗</a>}</div>}
         <p className="warning">Before sending, verify the network, recipient and amount. Blockchain transactions are irreversible. Confirm gas funds are available.</p>
       </div>}
