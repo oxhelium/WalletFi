@@ -12,6 +12,11 @@ export interface DappTransactionReview {
   functionSelector: string | null;
   chainId: number;
   networkName: string;
+  gasLimit: string | null;
+  maxFeePerGas: string | null;
+  maxPriorityFeePerGas: string | null;
+  gasPrice: string | null;
+  estimatedMaxFeeNative: string | null;
 }
 
 function parseChainId(value: unknown): number | undefined {
@@ -77,6 +82,13 @@ export function reviewDappTransaction(
     throw new Error("Transaction calldata must be valid even-length hex data.");
   }
   const value = parseHexQuantity(tx.value, "value");
+  const gasLimitRaw = tx.gasLimit ?? tx.gas;
+  const gasLimit = gasLimitRaw === undefined ? null : parseHexQuantity(gasLimitRaw, "gas limit");
+  const maxFeePerGas = tx.maxFeePerGas === undefined ? null : parseHexQuantity(tx.maxFeePerGas, "max fee per gas");
+  const maxPriorityFeePerGas = tx.maxPriorityFeePerGas === undefined ? null : parseHexQuantity(tx.maxPriorityFeePerGas, "max priority fee per gas");
+  const gasPrice = tx.gasPrice === undefined ? null : parseHexQuantity(tx.gasPrice, "gas price");
+  const effectiveFeePerGas = maxFeePerGas ?? gasPrice;
+  const estimatedMaxFee = gasLimit !== null && effectiveFeePerGas !== null ? gasLimit * effectiveFeePerGas : null;
   const dataBytes = (data.length - 2) / 2;
 
   return {
@@ -89,6 +101,11 @@ export function reviewDappTransaction(
     dataBytes,
     functionSelector: dataBytes >= 4 ? data.slice(0, 10) : null,
     chainId: network.chainId,
-    networkName: network.name
+    networkName: network.name,
+    gasLimit: gasLimit?.toString() ?? null,
+    maxFeePerGas: maxFeePerGas?.toString() ?? null,
+    maxPriorityFeePerGas: maxPriorityFeePerGas?.toString() ?? null,
+    gasPrice: gasPrice?.toString() ?? null,
+    estimatedMaxFeeNative: estimatedMaxFee === null ? null : formatUnits(estimatedMaxFee, network.nativeCurrency.decimals)
   };
 }
