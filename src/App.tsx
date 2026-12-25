@@ -85,18 +85,25 @@ export default function App() {
   }catch(e){setNotice(e instanceof Error?e.message:"Token metadata পড়া যায়নি.");}finally{setBusy(false);}}
   async function toggleToken(token:TrackedToken){const next=tokens.map(t=>t.chainId===token.chainId&&t.address.toLowerCase()===token.address.toLowerCase()?{...t,enabled:!t.enabled}:t);setTokens(next);try{await writeVault({tokens:next});setNotice(token.symbol+(token.enabled?" Assets থেকে লুকানো হয়েছে.":" Assets-এ দেখানো হবে."));}catch(e){setNotice(e instanceof Error?e.message:"Token setting save failed.");}}
   async function submitTransfer(){
-    if(!active) return;setBusy(true);setTxHash("");
+    if(!active)return;
     if(!sendConfirmed){setNotice("প্রথমে network, recipient ও amount যাচাই করে confirmation দিন.");return;}
+    setBusy(true);setTxHash("");
+    let submittedHash="";
     try{
       const n=networks.find(x=>x.chainId===sendNetwork);if(!n)throw new Error("Select a network.");
       const token=sendToken==="native"?undefined:tokens.find(t=>t.chainId===sendNetwork&&t.address.toLowerCase()===sendToken.toLowerCase());
       if(sendToken!=="native"&&!token)throw new Error("Selected token is not available on this network.");
-      const hash=await sendWalletAsset({phrase:walletPhrase,accountIndex:active.index,network:n,recipient,amount:sendAmount,token});
-      const entry:WalletTransaction={id:hash,hash,chainId:n.chainId,accountIndex:active.index,direction:"sent",assetSymbol:token?.symbol??n.nativeCurrency.symbol,amount:sendAmount,recipient:getAddress(recipient),createdAt:Date.now(),status:"pending"};
+      submittedHash=await sendWalletAsset({phrase:walletPhrase,accountIndex:active.index,network:n,recipient,amount:sendAmount,token});
+      setTxHash(submittedHash);
+      const entry:WalletTransaction={id:submittedHash,hash:submittedHash,chainId:n.chainId,accountIndex:active.index,direction:"sent",assetSymbol:token?.symbol??n.nativeCurrency.symbol,amount:sendAmount,recipient:getAddress(recipient),createdAt:Date.now(),status:"pending"};
       const next=[entry,...transactions].slice(0,300);
-      setTransactions(next);await writeVault({transactions:next});
-      setTxHash(hash);setRecipient("");setSendAmount("");setSendConfirmed(false);setNotice("Transaction submitted and saved to encrypted history.");
-    }catch(e){setNotice(e instanceof Error?e.message:"Transaction failed.");}finally{setBusy(false);}
+      setTransactions(next);
+      try{await writeVault({transactions:next});setNotice("Transaction submitted and saved to encrypted history.");}
+      catch{setNotice("Transaction was submitted, but encrypted history could not be saved. Copy the transaction hash shown below.");}
+      setRecipient("");setSendAmount("");setSendConfirmed(false);
+    }catch(e){
+      setNotice(submittedHash?"Transaction was submitted. Hash: "+submittedHash:(e instanceof Error?e.message:"Transaction failed."));
+    }finally{setBusy(false);}
   }
   async function connectExternalWallet(){
     setBusy(true);try{
