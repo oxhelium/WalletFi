@@ -16,8 +16,17 @@
 ## Transaction safety
 - Transactions are signed locally and broadcast to the selected chain's RPC endpoint.
 - Blockchain transactions are irreversible. Confirm chain, recipient, asset, amount, and gas before signing.
-- Transaction history currently records sends initiated by this WalletFi installation. It is not a complete index of incoming transfers or historical wallet activity.
+- Transaction history records WalletFi sends and scans a bounded recent window for incoming native and enabled ERC-20 transfers. It is not a complete historical index.
 - A transaction hash is retained in the encrypted vault after a successful broadcast where local storage is available.
 
 ## Not audited
 WalletFi is a development project and has not undergone an independent security audit. Tests and CI checks do not replace an audit. Do not store or transact significant real funds with this build.
+
+## WalletConnect dApp provider
+- WalletConnect Project ID is entered by the user and is not hardcoded.
+- WalletConnect relays encrypted protocol messages. The relay does not receive the recovery phrase or private key from WalletFi.
+- Session approval exposes the selected public address only on the supported chains/methods shown in the approval prompt.
+- Each supported signing or transaction request requires a separate in-wallet approval. Unsupported methods are rejected; `eth_sign` is deliberately not supported.
+- Read-only JSON-RPC requests are forwarded to the selected network's configured RPC endpoint. That RPC operator can observe the public account address and query details.
+- dApp metadata is untrusted input. Verify the dApp name, URL, transaction destination, value, chain and message before approval. A displayed name or URL is not proof of legitimacy.
+- WalletFi's browser provider is experimental and has not been independently audited. Do not use it with significant real funds.
