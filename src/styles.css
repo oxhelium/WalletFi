@@ -47,3 +47,5 @@ select option {
   box-shadow: 0 16px 48px #0009;
   backdrop-filter: blur(14px);
 }
+
+.ton-wallet .ton-balance{font:700 30px 'Space Grotesk';color:#e6e2ff;margin:12px 0}.ton-wallet .ton-balance b{font-size:15px;color:#a99fff}.ton-wallet .address a{font-size:12px;color:#a99fff}.ton-wallet .approval-card h3{display:flex;align-items:center;gap:8px}
