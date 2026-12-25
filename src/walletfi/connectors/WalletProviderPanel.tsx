@@ -5,6 +5,7 @@ import { HDNodeWallet, JsonRpcProvider, getAddress, getBytes, isAddress, toUtf8S
 import QrScanner from "qr-scanner";
 import type { EvmNetwork, WalletAccount } from "../types";
 import { reviewDappTransaction, type DappTransactionReview } from "./dapp-transaction-review";
+import { getApprovedSwitchChain } from "./dapp-chain-switch";
 
 type Props = {
   phrase: string;
@@ -89,20 +90,20 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     if (method === "personal_sign") {
       const signerValue = values.find((value: unknown) => typeof value === "string" && isAddress(value) && getAddress(value) === getAddress(account.address));
       const messageValue = values.find((value: unknown) => value !== signerValue);
-      if (typeof messageValue !== "string") return { kind: "personal" as const, signer: String(signerValue ?? ""), message: "", error: "Message payload is missing." };
+      if (typeof messageValue !== "string") return { kind: "personal" as const, signer: String(signerValue ?? ""), message: "", error: "Requested signer does not match the active WalletFi account or message is missing.", blocked: true };
       try {
         const message = messageValue.startsWith("0x") ? toUtf8String(getBytes(messageValue)) : messageValue;
-        return { kind: "personal" as const, signer: String(signerValue ?? ""), message, error: null };
+        return { kind: "personal" as const, signer: String(signerValue ?? ""), message, error: null, blocked: false };
       } catch {
-        return { kind: "personal" as const, signer: String(signerValue ?? ""), message: messageValue, error: "Message is not valid UTF-8; raw hex is shown." };
+        return { kind: "personal" as const, signer: String(signerValue ?? ""), message: messageValue, error: "Message is not valid UTF-8; raw hex is shown.", blocked: !signerValue };
       }
     }
     if (method === "eth_signTypedData_v4") {
       try {
         const typed = typeof values[1] === "string" ? JSON.parse(values[1]) : values[1];
-        return { kind: "typed" as const, signer: String(values[0] ?? ""), typed, error: null };
+        const signer = String(values[0] ?? "");\n        const validSigner = isAddress(signer) && getAddress(signer) === getAddress(account.address);\n        return { kind: "typed" as const, signer, typed, error: validSigner ? null : "Typed-data signer does not match the active WalletFi account.", blocked: !validSigner };
       } catch {
-        return { kind: "typed" as const, signer: String(values[0] ?? ""), typed: null, error: "Typed data JSON is invalid." };
+        return { kind: "typed" as const, signer: String(values[0] ?? ""), typed: null, error: "Typed data JSON is invalid.", blocked: true };
       }
     }
     return null;
@@ -280,15 +281,12 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         result = "0x" + chainId.toString(16);
       } else if (method === "wallet_switchEthereumChain") {
         const requested = values[0]?.chainId;
-        const targetChainId = typeof requested === "string" && requested.startsWith("0x") ? Number(BigInt(requested)) : Number(requested);
-        if (!Number.isSafeInteger(targetChainId) || !networks.some(item => item.chainId === targetChainId)) throw new Error("Requested chain is not configured in WalletFi.");
         const session = walletRef.current.getActiveSessions?.()?.[topic];
-        const allowedChains = (session?.namespaces?.eip155?.accounts ?? []).map((item: string) => Number(item.split(":")[1]));
-        if (!allowedChains.includes(targetChainId)) throw new Error("This dApp session has not been approved for the requested chain. Disconnect and reconnect with that chain selected.");
+        const approved = getApprovedSwitchChain(requested, networks, session?.namespaces?.eip155?.accounts ?? []);
         await walletRef.current.emitSessionEvent({
           topic,
-          event: { name: "chainChanged", data: targetChainId },
-          chainId: "eip155:" + targetChainId
+          event: { name: "chainChanged", data: approved.chainId },
+          chainId: approved.caipChainId
         });
         result = null;
       } else if (method === "personal_sign") {
@@ -422,7 +420,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       {requestMessageReview?.kind === "typed" && <div className="tx-review"><div><small>Signer</small><code>{requestMessageReview.signer}</code></div><div><small>Typed data (EIP-712)</small><pre className="request-json">{JSON.stringify(requestMessageReview.typed, null, 2)}</pre></div>{requestMessageReview.error && <p className="warning">{requestMessageReview.error}</p>}</div>}
       {!requestMessageReview && <pre className="request-json">{JSON.stringify(request.params?.request?.params ?? [], null, 2)}</pre>}
       <p className="warning">Approve করার আগে network, sender, recipient, native value, calldata এবং সম্পূর্ণ signing message যাচাই করুন। অনুমোদিত transaction/signature ফিরিয়ে নেওয়া যায় না।</p>
-      <div className="actions"><button className="secondary" disabled={busy} onClick={rejectRequest}>Reject request</button><button className="primary" disabled={busy || (request.params?.request?.method === "eth_sendTransaction" && !!requestReview.error)} onClick={executeRequest}>Approve & execute</button></div>
+      <div className="actions"><button className="secondary" disabled={busy} onClick={rejectRequest}>Reject request</button><button className="primary" disabled={busy || (request.params?.request?.method === "eth_sendTransaction" && !!requestReview.error) || !!requestMessageReview?.blocked} onClick={executeRequest}>Approve & execute</button></div>
     </div>}
 
     <h3>Active dApp sessions</h3>
