@@ -7,10 +7,12 @@ import type { EvmNetwork, WalletAccount } from "../types";
 import { reviewDappTransaction, type DappTransactionReview } from "./dapp-transaction-review";
 import { getApprovedSwitchChain } from "./dapp-chain-switch";
 import { decodeErc20Call, type DecodedErc20Call } from "./dapp-calldata";
+import { buildAccountChangedEvents } from "./dapp-account-events";
 
 type Props = {
   phrase: string;
   account: WalletAccount;
+  accounts: WalletAccount[];
   networks: EvmNetwork[];
 };
 
@@ -53,8 +55,8 @@ function rpcError(message: string) {
   return { code: 5000, message };
 }
 
-export default function WalletProviderPanel({ phrase, account, networks }: Props) {
-  const [projectId, setProjectId] = useState("");
+export default function WalletProviderPanel({ phrase, account, accounts, networks }: Props) {
+  const [projectId, setProjectId] = useState(() => window.localStorage.getItem("walletfi.reown.projectId") ?? "");
   const [uri, setUri] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -65,6 +67,8 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
   const [request, setRequest] = useState<PendingRequest | null>(null);
   const [sessions, setSessions] = useState<any[]>([]);
   const walletRef = useRef<any>(null);
+  const walletInitRef = useRef<Promise<any> | null>(null);
+  const lastAccountAddressRef = useRef(account.address);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -162,43 +166,89 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     if (!projectId.trim()) throw new Error("Reown Project ID দিন।");
     if (!/^[a-f0-9]{32,}$/i.test(projectId.trim())) throw new Error("Project ID format সঠিক নয়।");
     if (walletRef.current) return walletRef.current;
+    if (walletInitRef.current) return walletInitRef.current;
 
-    const core = new Core({ projectId: projectId.trim() });
-    const wallet = await WalletKit.init({
-      core,
-      metadata: {
-        name: "WalletFi",
-        description: "Self-custody EVM wallet",
-        url: window.location.origin,
-        icons: []
-      }
-    });
+    walletInitRef.current = (async () => {
+      const core = new Core({ projectId: projectId.trim() });
+      const wallet = await WalletKit.init({
+        core,
+        metadata: {
+          name: "WalletFi",
+          description: "Self-custody EVM wallet",
+          url: window.location.origin,
+          icons: []
+        }
+      });
 
-    wallet.on("session_proposal", (event: any) => {
-      if (mounted.current) {
-        setProposal(event);
-        setNotice("নতুন dApp connection request এসেছে। যাচাই করে অনুমোদন করুন।");
-      }
-    });
-    wallet.on("session_request", (event: any) => {
-      if (mounted.current) {
-        setRequest(event);
-        setNotice("dApp একটি wallet request পাঠিয়েছে।");
-      }
-    });
-    wallet.on("session_delete", () => {
-      if (mounted.current) {
-        setRequest(null);
-        refreshSessions(wallet);
-        setNotice("dApp session disconnected.");
-      }
-    });
+      wallet.on("session_proposal", (event: any) => {
+        if (mounted.current) {
+          setProposal(event);
+          setNotice("নতুন dApp connection request এসেছে। যাচাই করে অনুমোদন করুন।");
+        }
+      });
+      wallet.on("session_request", (event: any) => {
+        if (mounted.current) {
+          setRequest(event);
+          setNotice("dApp একটি wallet request পাঠিয়েছে।");
+        }
+      });
+      wallet.on("session_delete", () => {
+        if (mounted.current) {
+          setRequest(null);
+          refreshSessions(wallet);
+          setNotice("dApp session disconnected.");
+        }
+      });
 
-    walletRef.current = wallet;
-    refreshSessions(wallet);
-    setStatus("Wallet provider ready");
-    return wallet;
+      walletRef.current = wallet;
+      refreshSessions(wallet);
+      setStatus("Wallet provider ready · saved sessions restored");
+      return wallet;
+    })();
+    try {
+      return await walletInitRef.current;
+    } catch (error) {
+      walletInitRef.current = null;
+      throw error;
+    }
   }
+
+  useEffect(() => {
+    if (!/^[a-f0-9]{32,}$/i.test(projectId.trim())) return;
+    initialize().catch(error => {
+      if (mounted.current) setStatus("Restore failed: " + (error instanceof Error ? error.message : "WalletConnect initialization failed."));
+    });
+  }, []);
+
+  useEffect(() => {
+    const previous = lastAccountAddressRef.current;
+    if (previous.toLowerCase() === account.address.toLowerCase()) return;
+    lastAccountAddressRef.current = account.address;
+    const wallet = walletRef.current;
+    if (!wallet) return;
+    const activeSessions = Object.values(wallet.getActiveSessions?.() ?? {}) as any[];
+    void (async () => {
+      let delivered = 0;
+      for (const item of activeSessions) {
+        const events = buildAccountChangedEvents([item], account.address);
+        for (const event of events) {
+          try {
+            await wallet.emitSessionEvent({
+              topic: event.topic,
+              event: { name: "accountsChanged", data: event.accounts },
+              chainId: event.caipChainId
+            });
+            delivered += 1;
+          } catch {
+            // Keep the session; requests remain strictly scoped to approved CAIP-10 accounts.
+          }
+        }
+      }
+      if (mounted.current) setNotice(delivered
+        ? "dApp session-গুলোকে active account পরিবর্তনের event পাঠানো হয়েছে।"
+        : "নতুন account এই session-গুলোতে অনুমোদিত নয়। dApp reconnect করে account অনুমোদন করুন।");
+    })();
+  }, [account.address]);
 
   async function pairDapp() {
     setBusy(true);
@@ -245,7 +295,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         namespaces: {
           eip155: {
             chains,
-            accounts: chains.map(chain => chain + ":" + getAddress(account.address)),
+            accounts: chains.flatMap(chain => accounts.map(item => chain + ":" + getAddress(item.address))),
             methods,
             events: ["accountsChanged", "chainChanged"]
           }
@@ -409,7 +459,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
   return <div className="tab-content">
     <h3>WalletFi dApp Provider</h3>
     <p className="muted">এখানে WalletFi নিজেই WalletConnect wallet হিসেবে কাজ করবে। Reown Dashboard থেকে নিজের Project ID ব্যবহার করুন। প্রতিটি connection ও signing request-এ আপনার অনুমতি লাগবে।</p>
-    <label className="field">Reown / WalletConnect Project ID<input value={projectId} onChange={e => setProjectId(e.target.value)} placeholder="নিজের Project ID"/></label>
+    <label className="field">Reown / WalletConnect Project ID<input value={projectId} onChange={e => { setProjectId(e.target.value); if (e.target.value.trim()) window.localStorage.setItem("walletfi.reown.projectId", e.target.value.trim()); else window.localStorage.removeItem("walletfi.reown.projectId"); }} placeholder="নিজের Project ID"/></label>
     <div className="network-row"><div><b>Provider status</b><small>{status}</small></div><span className={walletRef.current ? "toggle on" : "toggle"}>{walletRef.current ? "Ready" : "Off"}</span></div>
     <label className="field">WalletConnect URI<input value={uri} onChange={e => setUri(e.target.value)} placeholder="wc:..."/></label>
     <div className="actions"><button className="secondary" disabled={busy} onClick={() => setScanOpen(v => !v)}>{scanOpen ? "Close QR scanner" : "Scan dApp QR"}</button><button className="primary" disabled={busy || !projectId.trim() || !uri.trim()} onClick={pairDapp}>{busy ? "Connecting…" : "Pair dApp"}</button></div>
@@ -421,7 +471,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       {requestedDetails.url && <small>{requestedDetails.url}</small>}
       <small>Requested chains: {requestedDetails.chains.join(", ") || "Not specified"}</small>
       <small>Requested methods: {requestedDetails.methods.join(", ") || "Not specified"}</small>
-      <p className="warning">Approve করলে এই dApp নির্বাচিত account address দেখতে এবং অনুমোদিত methods ব্যবহার করতে পারবে। Transaction ও signature-এর জন্য আলাদা approval লাগবে।</p>
+      <p className="warning">Approve করলে এই dApp এই wallet-এর সব বর্তমান HD account address দেখতে পারবে; account পরিবর্তনে accountsChanged event পাবে। Transaction ও signature-এর জন্য আলাদা approval লাগবে। নতুন HD account পরে যোগ করলে সেটি স্বয়ংক্রিয়ভাবে পুরোনো session-এ অনুমোদিত হবে না।</p>
       <div className="actions"><button className="secondary" disabled={busy} onClick={rejectProposal}>Reject</button><button className="primary" disabled={busy} onClick={approveProposal}>Approve connection</button></div>
     </div>}
 
