@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, RefreshCw, ShieldCheck, Send, Eye, EyeOff } from "lucide-react";
-import { deriveTonWallet, getTonBalance, sendTonTransfer, validateTonMnemonic, type TonNetwork } from "./ton-wallet";
+import { deriveTonWallet, getTonBalance, sendTonTransfer, type TonNetwork } from "./ton-wallet";
 
 interface Props {
   mnemonic?: string;
