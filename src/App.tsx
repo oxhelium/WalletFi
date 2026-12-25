@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Contract, JsonRpcProvider, formatEther, formatUnits, isAddress, getAddress } from "ethers";
+import { Contract, JsonRpcProvider, formatUnits, isAddress, getAddress } from "ethers";
 import { Wallet, Plus, KeyRound, ShieldCheck, Eye, EyeOff, Copy, LockKeyhole, LogOut, UserRound, ChevronDown, Network, Coins, RefreshCw, Trash2 } from "lucide-react";
 import { createRecoveryPhrase, deriveAccount, getBackupChallenge, validateRecoveryPhrase, verifyBackupChallenge } from "./walletfi/accounts/hd-wallet";
 import { encryptVault, decryptVault } from "./walletfi/security/vault-crypto";
