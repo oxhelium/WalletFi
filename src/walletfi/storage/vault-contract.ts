@@ -3,7 +3,7 @@ export interface EncryptedVaultRecord { version: 1; salt: string; iv: string; ci
 export interface VaultStore { read(): Promise<EncryptedVaultRecord | null>; write(record: EncryptedVaultRecord): Promise<void>; clear(): Promise<void>; }
 export interface VaultPayload {
   recoveryPhrase: string;
-  /** Independent TON 24-word mnemonic, encrypted with the same local vault password. */
+  /** Optional legacy TON-native phrase retained for access to accounts created by older WalletFi builds. */
   tonMnemonic?: string;
   accounts: Array<{ index: number; label: string }>;
   networks?: import("../types").EvmNetwork[];
