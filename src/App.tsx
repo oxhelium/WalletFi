@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Contract, JsonRpcProvider, formatUnits, isAddress, getAddress } from "ethers";
 import { Wallet, Plus, KeyRound, ShieldCheck, Eye, EyeOff, Copy, LockKeyhole, LogOut, UserRound, ChevronDown, Network, Coins, RefreshCw, Trash2 } from "lucide-react";
 import { createRecoveryPhrase, deriveAccount, getBackupChallenge, validateRecoveryPhrase, verifyBackupChallenge } from "./walletfi/accounts/hd-wallet";
@@ -15,7 +15,7 @@ import { buildReceiveUri } from "./walletfi/receive/qr";
 import { fetchPortfolioPrices, usdValue } from "./walletfi/prices/coingecko";
 import type { Eip1193Provider } from "./walletfi/providers/eip1193";
 import WalletProviderPanel from "./walletfi/connectors/WalletProviderPanel";
-import TonWalletPanel from "./walletfi/ton/TonWalletPanel";
+const TonWalletPanel = lazy(() => import("./walletfi/ton/TonWalletPanel"));
 
 type Mode = "loading" | "welcome" | "import" | "create" | "verify" | "password" | "unlock" | "wallet";
 type Purpose = "create" | "import";
@@ -204,7 +204,7 @@ export default function App() {
         <p className="fine">History includes WalletFi sends and recent incoming ERC-20 Transfer logs (10,000 blocks) and native-coin transfers (1,000 blocks) per network. Older activity is not indexed.</p>
       </div>}
       <div style={{display:tab==="dapps"?"block":"none"}}><WalletProviderPanel phrase={walletPhrase} account={active} networks={networks}/></div>
-      {tab==="ton"&&<TonWalletPanel mnemonic={tonMnemonic??walletPhrase} sharedMnemonic={walletPhrase} onNotice={setNotice}/>}
+      {tab==="ton"&&<Suspense fallback={<div className="tab-content"><p className="muted">Loading TON wallet module…</p></div>}><TonWalletPanel mnemonic={tonMnemonic??walletPhrase} sharedMnemonic={walletPhrase} onNotice={setNotice}/></Suspense>}
       {tab==="connect"&&<div className="tab-content"><h3>Connect an External Wallet</h3><p className="muted">Connect an injected EVM wallet such as MetaMask from its in-app browser or a compatible browser extension. No project ID is required.</p>
         <div className="network-row"><div><b>Connection status</b><small>{wcStatus}</small></div><span className={wcAccount?"toggle on":"toggle"}>{wcAccount?"Connected":"Not connected"}</span></div>
         {wcAccount&&<div className="address"><small>External wallet account</small><code>{wcAccount}</code></div>}
