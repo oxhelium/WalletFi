@@ -12,6 +12,9 @@ function toBase64(bytes: Uint8Array): string {
 function fromBase64(value: string): Uint8Array {
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }
+function validateNewPassword(password: string): void {
+  if (password.trim().split(/\\s+/).filter(Boolean).length < 6) throw new Error("Use a wallet password containing at least 6 words.");
+}
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
   if (!password) throw new Error("Wallet password is required.");
   const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]);
@@ -24,7 +27,8 @@ async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey>
   );
 }
 
-export async function encryptVault(payload: VaultPayload, password: string): Promise<EncryptedVaultRecord> {
+export async function encryptVault(payload: VaultPayload, password: string, options: { allowLegacyPassword?: boolean } = {}): Promise<EncryptedVaultRecord> {
+  if (!options.allowLegacyPassword) validateNewPassword(password);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(password, salt);
