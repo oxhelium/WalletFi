@@ -13,7 +13,7 @@ function fromBase64(value: string): Uint8Array {
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }
 function validateNewPassword(password: string): void {
-  if (password.trim().split(/\s+/).filter(Boolean).length < 6) throw new Error("Use a wallet password containing at least 6 words.");
+  if (!/^\\d{6}$/.test(password)) throw new Error("Wallet password must be exactly 6 numeric digits.");
 }
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
   if (!password) throw new Error("Wallet password is required.");
