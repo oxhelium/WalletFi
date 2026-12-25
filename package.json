@@ -18,7 +18,8 @@
     "@walletconnect/ethereum-provider": "^2.21.1",
     "qrcode": "^1.5.4",
     "@reown/walletkit": "^1.6.0",
-    "@walletconnect/core": "2.25.0"
+    "@walletconnect/core": "2.25.0",
+    "qr-scanner": "^1.4.2"
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
