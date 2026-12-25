@@ -5,7 +5,7 @@ import { createRecoveryPhrase, deriveAccount, getBackupChallenge, validateRecove
 import { encryptVault, decryptVault } from "./walletfi/security/vault-crypto";
 import { IndexedDbVaultStore } from "./walletfi/storage/indexeddb-store";
 import { inspectErc20Token } from "./walletfi/tokens/erc20";
-import type { VaultPayload } from "./walletfi/storage/vault-contract";
+import type { VaultPayload, WalletTransaction } from "./walletfi/storage/vault-contract";
 import type { WalletAccount, EvmNetwork, TrackedToken } from "./walletfi/types";
 import { sendWalletAsset } from "./walletfi/transactions/send";
 import { connectWalletConnect } from "./walletfi/connectors/walletconnect";
@@ -13,7 +13,7 @@ import type { Eip1193Provider } from "./walletfi/providers/eip1193";
 
 type Mode = "loading" | "welcome" | "import" | "create" | "verify" | "password" | "unlock" | "wallet";
 type Purpose = "create" | "import";
-type Tab = "assets" | "networks" | "tokens" | "send" | "connect";
+type Tab = "assets" | "networks" | "tokens" | "send" | "history" | "connect";
 const store = new IndexedDbVaultStore();
 const defaults: EvmNetwork[] = [
   {chainId:1,name:"Ethereum",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:["https://cloudflare-eth.com"],blockExplorerUrls:["https://etherscan.io"]},
@@ -38,6 +38,7 @@ export default function App() {
   const [sendNetwork,setSendNetwork]=useState(1),[sendToken,setSendToken]=useState("native"),[recipient,setRecipient]=useState(""),[sendAmount,setSendAmount]=useState(""),[txHash,setTxHash]=useState(""),[sendConfirmed,setSendConfirmed]=useState(false);
   const [wcProjectId,setWcProjectId]=useState(""),[wcAccount,setWcAccount]=useState(""),[wcStatus,setWcStatus]=useState("Not connected");
   const [externalProvider,setExternalProvider]=useState<Eip1193Provider|null>(null);
+  const [transactions,setTransactions]=useState<WalletTransaction[]>([]),[refreshingHistory,setRefreshingHistory]=useState(false);
   useEffect(()=>{let alive=true;store.read().then(r=>{if(alive){setHasVault(!!r);setMode("welcome");}}).catch(()=>{if(alive){setNotice("Local wallet storage is unavailable.");setMode("welcome");}});return()=>{alive=false;};},[]);
   const active=accounts[activeIndex]??accounts[0], words=useMemo(()=>phrase.trim().split(/\s+/).filter(Boolean),[phrase]);
   function beginCreate(){setPhrase(createRecoveryPhrase());setPurpose("create");setChallenge(null);setAnswers(["","","",""]);setMode("create");}
@@ -55,20 +56,20 @@ export default function App() {
     if(password.length<10){setNotice("কমপক্ষে ১০ অক্ষরের শক্তিশালী password দিন।");return;}if(password!==confirmPassword){setNotice("দুটি password মিলছে না।");return;}
     if(!validateRecoveryPhrase(phrase)){setNotice("Recovery phrase invalid.");return;}setBusy(true);
     try{const first=deriveAccount(phrase,0),payload:VaultPayload={recoveryPhrase:phrase.trim().toLowerCase(),accounts:[{index:0,label:"Account 1"}],networks:defaults,tokens:[]};
-      await store.write(await encryptVault(payload,password));setVaultPassword(password);setWalletPhrase(payload.recoveryPhrase);setAccounts([first]);setActiveIndex(0);setNetworks(defaults);setTokens([]);setHasVault(true);setPassword("");setConfirmPassword("");setNotice("");setMode("wallet");
+      await store.write(await encryptVault(payload,password));setVaultPassword(password);setWalletPhrase(payload.recoveryPhrase);setAccounts([first]);setActiveIndex(0);setNetworks(defaults);setTokens([]);setTransactions([]);setHasVault(true);setPassword("");setConfirmPassword("");setNotice("");setMode("wallet");
     }catch(e){setNotice(e instanceof Error?e.message:"Wallet save failed.");}finally{setBusy(false);}
   }
   async function unlockExisting(){setBusy(true);try{const record=await store.read();if(!record)throw new Error("এই ডিভাইসে কোনো saved wallet পাওয়া যায়নি।");
     const payload=await decryptVault(record,unlockPassword);if(!validateRecoveryPhrase(payload.recoveryPhrase))throw new Error("Vault recovery data invalid.");
     const restored=payload.accounts.map(a=>({...deriveAccount(payload.recoveryPhrase,a.index),label:a.label}));
     setWalletPhrase(payload.recoveryPhrase);setAccounts(restored.length?restored:[deriveAccount(payload.recoveryPhrase)]);setActiveIndex(0);setVaultPassword(unlockPassword);
-    setNetworks(payload.networks?.length?payload.networks:defaults);setTokens(payload.tokens??[]);setUnlockPassword("");setNotice("");setMode("wallet");
+    setNetworks(payload.networks?.length?payload.networks:defaults);setTokens(payload.tokens??[]);setTransactions(payload.transactions??[]);setUnlockPassword("");setNotice("");setMode("wallet");
   }catch(e){setNotice(e instanceof Error?e.message:"Wallet unlock failed.");}finally{setBusy(false);}}
   async function addAccount(){const nextIndex=Math.max(-1,...accounts.map(a=>a.index))+1,next=[...accounts,deriveAccount(walletPhrase,nextIndex)];setAccounts(next);setActiveIndex(next.length-1);try{await writeVault({accounts:next.map(a=>({index:a.index,label:a.label}))});setNotice("নতুন account encrypted vault-এ সংরক্ষিত হয়েছে।");}catch(e){setNotice(e instanceof Error?e.message:"Account save failed.");}}
   async function saveAccountList(){try{await writeVault({accounts:accounts.map(a=>({index:a.index,label:a.label}))});setNotice("Account list encrypted vault-এ সংরক্ষিত হয়েছে।");}catch(e){setNotice(e instanceof Error?e.message:"Could not save accounts.");}}
   async function revealPhrase(){setBusy(true);try{const record=await store.read();if(!record)throw new Error("Vault not found.");const payload=await decryptVault(record,revealPassword);setWalletPhrase(payload.recoveryPhrase);setPhraseVisible(true);setRevealPassword("");setNotice("Phrase কাউকে দেখাবেন না।");}catch(e){setNotice(e instanceof Error?e.message:"Password verification failed.");}finally{setBusy(false);}}
   async function copyAddress(){if(active){await navigator.clipboard.writeText(active.address);setNotice("Address copied.");}}
-  function closeWallet(){setVaultPassword("");setWalletPhrase("");setPhrase("");setAccounts([]);setTokens([]);setNetworks(defaults);setPhraseVisible(false);setProfileOpen(false);setMode("welcome");}
+  function closeWallet(){setVaultPassword("");setWalletPhrase("");setPhrase("");setAccounts([]);setTokens([]);setTransactions([]);setNetworks(defaults);setPhraseVisible(false);setProfileOpen(false);setMode("welcome");}
   async function addCustomNetwork(){
     try{const chainId=Number(networkForm.chainId),decimals=Number(networkForm.decimals);if(!Number.isSafeInteger(chainId)||chainId<=0||!networkForm.name.trim()||!/^https?:\/\//i.test(networkForm.rpc))throw new Error("Valid chain ID, name and HTTP(S) RPC URL দিন.");
       if(networks.some(n=>n.chainId===chainId))throw new Error("এই Chain ID আগে থেকেই যোগ করা আছে.");
@@ -91,7 +92,10 @@ export default function App() {
       const token=sendToken==="native"?undefined:tokens.find(t=>t.chainId===sendNetwork&&t.address.toLowerCase()===sendToken.toLowerCase());
       if(sendToken!=="native"&&!token)throw new Error("Selected token is not available on this network.");
       const hash=await sendWalletAsset({phrase:walletPhrase,accountIndex:active.index,network:n,recipient,amount:sendAmount,token});
-      setTxHash(hash);setRecipient("");setSendAmount("");setSendConfirmed(false);setNotice("Transaction submitted. Check the block explorer for confirmation.");
+      const entry:WalletTransaction={id:hash,hash,chainId:n.chainId,accountIndex:active.index,direction:"sent",assetSymbol:token?.symbol??n.nativeCurrency.symbol,amount:sendAmount,recipient:getAddress(recipient),createdAt:Date.now(),status:"pending"};
+      const next=[entry,...transactions].slice(0,300);
+      setTransactions(next);await writeVault({transactions:next});
+      setTxHash(hash);setRecipient("");setSendAmount("");setSendConfirmed(false);setNotice("Transaction submitted and saved to encrypted history.");
     }catch(e){setNotice(e instanceof Error?e.message:"Transaction failed.");}finally{setBusy(false);}
   }
   async function connectExternalWallet(){
@@ -110,6 +114,25 @@ export default function App() {
     finally{setExternalProvider(null);setWcAccount("");setWcStatus("Disconnected");}
   }
   async function refreshAssets(){if(!active)return;setLoadingBalances(true);const out:Record<string,string>={};for(const n of networks){try{const p=new JsonRpcProvider(n.rpcUrls[0],n.chainId);out[n.chainId+":native"]=formatEther(await p.getBalance(active.address));for(const t of tokens.filter(x=>x.chainId===n.chainId&&x.enabled)){try{const c=new Contract(t.address,erc20Abi,p);const raw=await c.balanceOf(active.address) as bigint;out[n.chainId+":"+t.address.toLowerCase()]=formatUnits(raw,t.decimals);}catch{out[n.chainId+":"+t.address.toLowerCase()]="Unavailable";}}}catch{out[n.chainId+":native"]="RPC unavailable";}}setBalances(out);setLoadingBalances(false);}
+  async function refreshHistory(){
+    setRefreshingHistory(true);
+    try{
+      const pending=transactions.filter(t=>t.status==="pending");
+      const updates=await Promise.all(pending.map(async tx=>{
+        const network=networks.find(n=>n.chainId===tx.chainId);if(!network)return tx;
+        try{const provider=new JsonRpcProvider(network.rpcUrls[0],network.chainId);const receipt=await provider.getTransactionReceipt(tx.hash);
+          if(!receipt)return tx;
+          return {...tx,status:receipt.status===1?"confirmed" as const:"failed" as const,blockNumber:receipt.blockNumber};
+        }catch{return tx;}
+      }));
+      const byHash=new Map(updates.map(t=>[t.hash,t]));
+      const next=transactions.map(t=>byHash.get(t.hash)??t);
+      setTransactions(next);await writeVault({transactions:next});
+      setNotice("Transaction status updated from the configured network RPCs.");
+    }catch(e){setNotice(e instanceof Error?e.message:"Could not refresh transaction history.");}
+    finally{setRefreshingHistory(false);}
+  }
+
   return <main className="shell">
     <header className="topbar"><div className="brand"><span className="brand-icon"><Wallet size={21}/></span><b>WalletFi</b></div><span className="pill">EVM Wallet · Development</span></header>
     {mode==="loading"&&<section className="panel narrow"><p className="muted">Local wallet vault loading…</p></section>}
@@ -125,7 +148,7 @@ export default function App() {
       {phraseVisible&&<div className="secret-box"><div className="row-between"><b>Recovery phrase</b><button className="icon-button" onClick={()=>setPhraseVisible(false)}><EyeOff size={16}/></button></div><div className="words">{walletPhrase.split(" ").map((w,i)=><div key={i}><small>{i+1}</small><b>{w}</b></div>)}</div></div>}
       <div className="account-toolbar"><label className="field">Active account<select value={activeIndex} onChange={e=>setActiveIndex(Number(e.target.value))}>{accounts.map((a,i)=><option key={a.id} value={i}>{a.label}</option>)}</select></label><button className="secondary" onClick={addAccount}><Plus size={15}/> Add account</button></div>
       <div className="address"><small>{active.label} · EVM address</small><code>{active.address}</code><button className="copy-button" onClick={copyAddress}><Copy size={14}/> Copy address</button></div>
-      <nav className="wallet-tabs"><button className={tab==="assets"?"active":""} onClick={()=>setTab("assets")}><Coins size={15}/> Assets</button><button className={tab==="networks"?"active":""} onClick={()=>setTab("networks")}><Network size={15}/> Networks</button><button className={tab==="tokens"?"active":""} onClick={()=>setTab("tokens")}><Plus size={15}/> Add Token</button><button className={tab==="send"?"active":""} onClick={()=>setTab("send")}>Send</button><button className={tab==="connect"?"active":""} onClick={()=>setTab("connect")}>Connect</button></nav>
+      <nav className="wallet-tabs"><button className={tab==="assets"?"active":""} onClick={()=>setTab("assets")}><Coins size={15}/> Assets</button><button className={tab==="networks"?"active":""} onClick={()=>setTab("networks")}><Network size={15}/> Networks</button><button className={tab==="tokens"?"active":""} onClick={()=>setTab("tokens")}><Plus size={15}/> Add Token</button><button className={tab==="send"?"active":""} onClick={()=>setTab("send")}>Send</button><button className={tab==="history"?"active":""} onClick={()=>setTab("history")}>History</button><button className={tab==="connect"?"active":""} onClick={()=>setTab("connect")}>Connect</button></nav>
       {tab==="send"&&<div className="tab-content"><h3>Send Assets</h3><p className="muted">এই wallet-এর recovery phrase থেকে locally key derive করে transaction sign হবে। Secret server-এ পাঠানো হয় না।</p>
         <label className="field">Network<select value={sendNetwork} onChange={e=>{setSendNetwork(Number(e.target.value));setSendToken("native");}}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name}</option>)}</select></label>
         <label className="field">Asset<select value={sendToken} onChange={e=>setSendToken(e.target.value)}><option value="native">{networks.find(n=>n.chainId===sendNetwork)?.nativeCurrency.symbol??"Native coin"}</option>{tokens.filter(t=>t.chainId===sendNetwork&&t.enabled).map(t=><option key={t.address} value={t.address}>{t.symbol} · {t.name}</option>)}</select></label>
@@ -135,6 +158,10 @@ export default function App() {
         <button className="primary" disabled={busy||!recipient||!sendAmount||!sendConfirmed} onClick={submitTransfer}>{busy?"Submitting…":"Review & Send"}</button>
         {txHash&&<div className="tx-result"><b>Transaction submitted</b><code>{txHash}</code>{networks.find(n=>n.chainId===sendNetwork)?.blockExplorerUrls?.[0]&&<a href={networks.find(n=>n.chainId===sendNetwork)!.blockExplorerUrls![0]+"/tx/"+txHash} target="_blank" rel="noreferrer">View transaction ↗</a>}</div>}
         <p className="warning">Before sending, verify the network, recipient and amount. Blockchain transactions are irreversible. Confirm gas funds are available.</p>
+      </div>}
+      {tab==="history"&&<div className="tab-content"><div className="row-between"><h3>Transaction History</h3><button className="secondary" disabled={refreshingHistory} onClick={refreshHistory}><RefreshCw size={14}/>{refreshingHistory?"Checking…":"Refresh status"}</button></div>
+        {transactions.filter(t=>t.accountIndex===active.index).length===0?<div className="history-empty"><b>No transactions yet</b><small>এই account থেকে পাঠানো transaction এখানে দেখা যাবে।</small></div>:transactions.filter(t=>t.accountIndex===active.index).map(tx=>{const network=networks.find(n=>n.chainId===tx.chainId);return <div className="history-item" key={tx.id}><div className="history-top"><div><b>Sent {tx.assetSymbol}</b><small>{network?.name??("Chain "+tx.chainId)} · {new Date(tx.createdAt).toLocaleString()}</small></div><span className={"tx-status "+tx.status}>{tx.status}</span></div><strong className="history-amount">−{tx.amount} {tx.assetSymbol}</strong><small className="history-recipient">To: {tx.recipient}</small><code>{tx.hash}</code>{tx.blockNumber!==undefined&&<small>Block #{tx.blockNumber}</small>}{network?.blockExplorerUrls?.[0]&&<a href={network.blockExplorerUrls[0]+"/tx/"+tx.hash} target="_blank" rel="noreferrer">View on explorer ↗</a>}</div>;})}
+        <p className="fine">History only records transfers initiated from this WalletFi app. Incoming transfers and older activity are not indexed automatically.</p>
       </div>}
       {tab==="connect"&&<div className="tab-content"><h3>WalletConnect</h3><p className="muted">অন্য wallet বা dApp-এর সঙ্গে WalletConnect session তৈরি করুন। WalletConnect Cloud থেকে নিজের Project ID ব্যবহার করুন।</p>
         <label className="field">WalletConnect Project ID<input value={wcProjectId} onChange={e=>setWcProjectId(e.target.value)} placeholder="Your WalletConnect project ID"/></label>
@@ -147,7 +174,7 @@ export default function App() {
       {tab==="networks"&&<div className="tab-content"><h3>Supported EVM Networks</h3><p className="muted">Built-in network list এবং custom EVM chain যোগ করুন। Custom RPC-এর Chain ID যাচাই করা হয়।</p>{networks.map(n=><div className="network-row" key={n.chainId}><div><b>{n.name}</b><small>Chain ID: {n.chainId} · {n.nativeCurrency.symbol}</small></div><button className="icon-button" title="Remove network" onClick={()=>removeNetwork(n.chainId)}><Trash2 size={15}/></button></div>)}<h3>Add Custom Network</h3><div className="form-grid"><label className="field">Chain ID<input value={networkForm.chainId} onChange={e=>setNetworkForm({...networkForm,chainId:e.target.value})} placeholder="e.g. 11155111"/></label><label className="field">Network name<input value={networkForm.name} onChange={e=>setNetworkForm({...networkForm,name:e.target.value})} placeholder="Sepolia"/></label><label className="field">Native symbol<input value={networkForm.symbol} onChange={e=>setNetworkForm({...networkForm,symbol:e.target.value})} placeholder="ETH"/></label><label className="field">Currency name<input value={networkForm.currencyName} onChange={e=>setNetworkForm({...networkForm,currencyName:e.target.value})} placeholder="Ether"/></label><label className="field full">RPC URL<input value={networkForm.rpc} onChange={e=>setNetworkForm({...networkForm,rpc:e.target.value})} placeholder="https://..."/></label><label className="field full">Block explorer URL (optional)<input value={networkForm.explorer} onChange={e=>setNetworkForm({...networkForm,explorer:e.target.value})} placeholder="https://..."/></label><label className="field">Decimals<input value={networkForm.decimals} onChange={e=>setNetworkForm({...networkForm,decimals:e.target.value})}/></label></div><button className="primary" disabled={busy} onClick={addCustomNetwork}>Verify & Add Network</button></div>}
       {tab==="tokens"&&<div className="tab-content"><h3>Add ERC-20 Token</h3><p className="muted">Network নির্বাচন করে contract address দিন। Name, symbol ও decimals সরাসরি contract থেকে পড়া হবে।</p><label className="field">Network<select value={selectedChain} onChange={e=>setSelectedChain(Number(e.target.value))}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name} ({n.chainId})</option>)}</select></label><label className="field">Token contract address<input value={tokenAddress} onChange={e=>setTokenAddress(e.target.value)} placeholder="0x..."/></label><button className="primary" disabled={busy||!isAddress(tokenAddress)} onClick={addErc20}>{busy?"Reading contract…":"Inspect & Add Token"}</button><h3>Tracked Tokens</h3>{tokens.map(t=><div className="network-row" key={t.chainId+":"+t.address}><div><b>{t.symbol} · {t.name}</b><small>{networks.find(n=>n.chainId===t.chainId)?.name??t.chainId} · {t.address.slice(0,8)}…{t.address.slice(-6)}</small></div><button className={t.enabled?"toggle on":"toggle"} onClick={()=>toggleToken(t)}>{t.enabled?"Enabled":"Disabled"}</button></div>)}</div>}
       <div className="feature-grid"><div><KeyRound/><b>Self-custody</b><small>Encrypted local vault</small></div><div><Wallet/><b>HD Accounts</b><small>{accounts.length} account(s)</small></div><div><ShieldCheck/><b>Recovery</b><small>12-word phrase</small></div></div>
-      <p className="warning">Development build: transaction signing, send/swap এবং WalletConnect UI এখনো সম্পূর্ণ নয়। বাস্তব funds রাখবেন না।</p>
+      <p className="warning">Development build: transaction history stores WalletFi-initiated sends only. Incoming activity indexing, swaps, WalletConnect wallet-provider mode and independent security audit are not yet available. Do not use real funds until independently audited.</p>
     </section>}
     {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice("")}>×</button></div>}<footer>WalletFi · Self-custody first · Never share your recovery phrase</footer>
   </main>;
