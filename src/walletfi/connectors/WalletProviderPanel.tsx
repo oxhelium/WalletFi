@@ -6,6 +6,7 @@ import QrScanner from "qr-scanner";
 import type { EvmNetwork, WalletAccount } from "../types";
 import { reviewDappTransaction, type DappTransactionReview } from "./dapp-transaction-review";
 import { getApprovedSwitchChain } from "./dapp-chain-switch";
+import { decodeErc20Call, type DecodedErc20Call } from "./dapp-calldata";
 
 type Props = {
   phrase: string;
@@ -102,6 +103,11 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       return { review: null, error: error instanceof Error ? error.message : "Transaction review failed." };
     }
   }, [request, networks, account.address]);
+
+  const requestCalldataReview = useMemo((): DecodedErc20Call | null => {
+    if (request?.params?.request?.method !== "eth_sendTransaction" || !requestReview.review || !requestReview.review.dataBytes) return null;
+    return decodeErc20Call(requestReview.review.data);
+  }, [request, requestReview]);
 
   const requestMessageReview = useMemo(() => {
     if (!request) return null;
@@ -434,7 +440,16 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
           <div><small>Max fee per gas</small><b>{requestReview.review.maxFeePerGas ? requestReview.review.maxFeePerGas + " wei" : requestReview.review.gasPrice ? requestReview.review.gasPrice + " wei (gas price)" : "RPC default"}</b></div>
           <div><small>Estimated maximum network fee</small><b>{requestReview.review.estimatedMaxFeeNative ?? "Not supplied; final fee depends on network estimation"} {networks.find(n => n.chainId === requestReview.review?.chainId)?.nativeCurrency.symbol}</b></div>
           <div><small>Contract data</small><b>{requestReview.review.dataBytes} bytes{requestReview.review.functionSelector ? " · selector " + requestReview.review.functionSelector : ""}</b></div>
-          {requestReview.review.dataBytes > 0 && <pre className="request-json">{requestReview.review.data}</pre>}
+          {requestReview.review.dataBytes > 0 && <>
+            {requestCalldataReview && <div className="decoded-call">
+              <b>{requestCalldataReview.label}</b>
+              <small>{requestCalldataReview.description}</small>
+              {requestCalldataReview.fields.map(field => <div key={field.name}><small>{field.name}</small><code>{field.value}</code></div>)}
+              {requestCalldataReview.warning && <p className="warning">{requestCalldataReview.warning}</p>}
+            </div>}
+            {!requestCalldataReview && <p className="warning">অজানা বা সমর্থিত নয় এমন contract calldata। নিচের raw hex নিজে যাচাই না করে approve করবেন না।</p>}
+            <pre className="request-json">{requestReview.review.data}</pre>
+          </>}
           {requestReview.review.contractCreation && <p className="warning">এটি একটি contract creation transaction। Bytecode যাচাই না করে অনুমোদন করবেন না।</p>}
         </>}
       </div>}
