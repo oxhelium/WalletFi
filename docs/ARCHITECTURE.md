@@ -24,3 +24,8 @@ BIP-39 128-bit entropy produces a 12-word phrase. Accounts derive using `m/44'/6
 3. CSP, dependency review, supply-chain pinning, and no secret-bearing telemetry.
 4. Transaction simulation, chain/account confirmation, phishing protections.
 5. Independent security audit and recovery testing.
+
+## Receive flow
+- Receive QR codes are generated locally from an EIP-681-style `ethereum:<address>@<chainId>` URI.
+- The QR encodes the selected chain ID and address only; it does not include an amount or token contract.
+- Always verify the receiving network before sharing the address. A QR code does not guarantee that a sender wallet supports the selected chain.
