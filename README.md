@@ -1,5 +1,9 @@
 # WalletFi
 
+## TON (Gram) support
+
+WalletFi includes a native TON Wallet V4R2 account using a separate 24-word TON mnemonic encrypted in the local vault. It supports TON Mainnet and Testnet balance lookup and native TON transfers through TON Center RPC. TON keys are derived locally; the mnemonic is not sent to the RPC provider. Jetton/NFT management, swaps, staking, and WalletFi's wallet-side TON Connect protocol are not included in this release. This build is not independently audited.
+
 WalletFi is a self-custody, multi-account EVM wallet. This repository starts with the application foundation and wallet-domain modules.
 
 ## Principles
