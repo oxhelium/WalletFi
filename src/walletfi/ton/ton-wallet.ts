@@ -1,0 +1,53 @@
+import { Buffer } from "buffer";
+import { Address, toNano, fromNano } from "@ton/core";
+import { mnemonicNew, mnemonicValidate, mnemonicToPrivateKey } from "@ton/crypto";
+import { TonClient, WalletContractV4, internal } from "@ton/ton";
+
+if (!(globalThis as typeof globalThis & { Buffer?: typeof Buffer }).Buffer) {
+  (globalThis as typeof globalThis & { Buffer?: typeof Buffer }).Buffer = Buffer;
+}
+
+export type TonNetwork = "mainnet" | "testnet";
+export const TON_ENDPOINTS: Record<TonNetwork, string> = {
+  mainnet: "https://toncenter.com/api/v2/jsonRPC",
+  testnet: "https://testnet.toncenter.com/api/v2/jsonRPC"
+};
+export async function generateTonMnemonic(): Promise<string[]> { return mnemonicNew(24); }
+export async function validateTonMnemonic(value: string): Promise<boolean> {
+  const words = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length !== 24) return false;
+  try { return await mnemonicValidate(words); } catch { return false; }
+}
+export async function deriveTonWallet(value: string) {
+  const words = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!(await validateTonMnemonic(value))) throw new Error("Invalid TON 24-word recovery phrase.");
+  const keys = await mnemonicToPrivateKey(words);
+  const wallet = WalletContractV4.create({ workchain: 0, publicKey: keys.publicKey });
+  return { address: wallet.address.toString({ bounceable: false, urlSafe: true }), keys, wallet };
+}
+export function createTonClient(network: TonNetwork): TonClient {
+  return new TonClient({ endpoint: TON_ENDPOINTS[network], timeout: 15000 });
+}
+export async function getTonBalance(value: string, network: TonNetwork): Promise<string> {
+  const client = createTonClient(network);
+  return fromNano(await client.getBalance(Address.parse(value)));
+}
+export function validateTonTransfer(recipient: string, amount: string): bigint {
+  let address: Address;
+  try { address = Address.parse(recipient.trim()); } catch { throw new Error("Enter a valid TON address."); }
+  if (address.workChain !== 0) throw new Error("Only standard TON basechain addresses are supported.");
+  let nano: bigint;
+  try { nano = toNano(amount.trim()); } catch { throw new Error("Enter a valid TON amount (up to 9 decimal places)."); }
+  if (nano <= 0n) throw new Error("TON amount must be greater than zero.");
+  return nano;
+}
+export async function sendTonTransfer(mnemonic: string, network: TonNetwork, recipient: string, amount: string) {
+  const nano = validateTonTransfer(recipient, amount);
+  const { keys, wallet } = await deriveTonWallet(mnemonic);
+  const contract = createTonClient(network).open(wallet);
+  const balance = await contract.getBalance();
+  if (balance < nano + toNano("0.06")) throw new Error("Insufficient TON balance. Keep at least 0.06 TON available for network fees.");
+  const seqno = await contract.getSeqno();
+  await contract.sendTransfer({ seqno, secretKey: keys.secretKey, messages: [internal({ to: Address.parse(recipient.trim()), value: nano, bounce: true })] });
+  return { address: wallet.address.toString({ bounceable: false, urlSafe: true }), seqno, network };
+}
