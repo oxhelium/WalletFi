@@ -15,10 +15,12 @@ import { buildReceiveUri } from "./walletfi/receive/qr";
 import { fetchPortfolioPrices, usdValue } from "./walletfi/prices/coingecko";
 import type { Eip1193Provider } from "./walletfi/providers/eip1193";
 import WalletProviderPanel from "./walletfi/connectors/WalletProviderPanel";
+import TonWalletPanel from "./walletfi/ton/TonWalletPanel";
+import { generateTonMnemonic } from "./walletfi/ton/ton-wallet";
 
 type Mode = "loading" | "welcome" | "import" | "create" | "verify" | "password" | "unlock" | "wallet";
 type Purpose = "create" | "import";
-type Tab = "assets" | "networks" | "tokens" | "send" | "receive" | "history" | "connect" | "dapps";
+type Tab = "assets" | "networks" | "tokens" | "send" | "receive" | "history" | "connect" | "dapps" | "ton";
 const store = new IndexedDbVaultStore();
 const defaults: EvmNetwork[] = [
   {chainId:1,name:"Ethereum",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:["https://cloudflare-eth.com"],blockExplorerUrls:["https://etherscan.io"]},
@@ -37,6 +39,7 @@ export default function App() {
   const [accounts,setAccounts]=useState<WalletAccount[]>([]),[activeIndex,setActiveIndex]=useState(0),[profileOpen,setProfileOpen]=useState(false);
   const [revealPassword,setRevealPassword]=useState(""),[phraseVisible,setPhraseVisible]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
   const [walletPhrase,setWalletPhrase]=useState(""),[vaultPassword,setVaultPassword]=useState("");
+  const [tonMnemonic,setTonMnemonic]=useState<string|undefined>();
   const [networks,setNetworks]=useState<EvmNetwork[]>(defaults),[tokens,setTokens]=useState<TrackedToken[]>([]),[tab,setTab]=useState<Tab>("assets");
   const [selectedChain,setSelectedChain]=useState(1),[tokenAddress,setTokenAddress]=useState(""),[networkForm,setNetworkForm]=useState({chainId:"",name:"",symbol:"",currencyName:"",rpc:"",explorer:"",decimals:"18"});
   const [balances,setBalances]=useState<Record<string,string>>({}),[loadingBalances,setLoadingBalances]=useState(false);
@@ -64,22 +67,28 @@ export default function App() {
   async function saveNewVault(){
     if(password.length<10){setNotice("Use a strong password with at least 10 characters.");return;}if(password!==confirmPassword){setNotice("The passwords do not match.");return;}
     if(!validateRecoveryPhrase(phrase)){setNotice("Recovery phrase invalid.");return;}setBusy(true);
-    try{const first=deriveAccount(phrase,0),payload:VaultPayload={recoveryPhrase:phrase.trim().toLowerCase(),accounts:[{index:0,label:"Account 1"}],networks:defaults,tokens:[]};
-      await store.write(await encryptVault(payload,password));setVaultPassword(password);setWalletPhrase(payload.recoveryPhrase);setAccounts([first]);setActiveIndex(0);setNetworks(defaults);setTokens([]);setTransactions([]);setHasVault(true);setPassword("");setConfirmPassword("");setNotice("");setMode("wallet");
+    try{const first=deriveAccount(phrase,0),tonPhrase=(await generateTonMnemonic()).join(" "),payload:VaultPayload={recoveryPhrase:phrase.trim().toLowerCase(),tonMnemonic:tonPhrase,accounts:[{index:0,label:"Account 1"}],networks:defaults,tokens:[]};
+      await store.write(await encryptVault(payload,password));setVaultPassword(password);setWalletPhrase(payload.recoveryPhrase);setTonMnemonic(tonPhrase);setAccounts([first]);setActiveIndex(0);setNetworks(defaults);setTokens([]);setTransactions([]);setHasVault(true);setPassword("");setConfirmPassword("");setNotice("");setMode("wallet");
     }catch(e){setNotice(e instanceof Error?e.message:"Wallet save failed.");}finally{setBusy(false);}
   }
   async function unlockExisting(){setBusy(true);try{const record=await store.read();if(!record)throw new Error("No saved wallet was found on this device.");
     const payload=await decryptVault(record,unlockPassword);if(!validateRecoveryPhrase(payload.recoveryPhrase))throw new Error("Vault recovery data invalid.");
     const restored=payload.accounts.map(a=>({...deriveAccount(payload.recoveryPhrase,a.index),label:a.label}));
-    setWalletPhrase(payload.recoveryPhrase);setAccounts(restored.length?restored:[deriveAccount(payload.recoveryPhrase)]);setActiveIndex(0);setVaultPassword(unlockPassword);
+    setWalletPhrase(payload.recoveryPhrase);setTonMnemonic(payload.tonMnemonic);setAccounts(restored.length?restored:[deriveAccount(payload.recoveryPhrase)]);setActiveIndex(0);setVaultPassword(unlockPassword);
     setNetworks(payload.networks?.length?payload.networks:defaults);setTokens(payload.tokens??[]);setTransactions(payload.transactions??[]);setUnlockPassword("");setNotice("");setMode("wallet");
   }catch(e){setNotice(e instanceof Error?e.message:"Wallet unlock failed.");}finally{setBusy(false);}}
+  async function saveTonMnemonic(value:string){
+    const normalized=value.trim().toLowerCase().split(/\\s+/).join(" ");
+    await writeVault({tonMnemonic:normalized});
+    setTonMnemonic(normalized);
+    setNotice("TON wallet recovery phrase saved in the encrypted local vault.");
+  }
   async function addAccount(){const nextIndex=Math.max(-1,...accounts.map(a=>a.index))+1,next=[...accounts,deriveAccount(walletPhrase,nextIndex)];setAccounts(next);setActiveIndex(next.length-1);try{await writeVault({accounts:next.map(a=>({index:a.index,label:a.label}))});setNotice("The new account was saved to the encrypted vault.");}catch(e){setNotice(e instanceof Error?e.message:"Account save failed.");}}
   async function saveAccountList(){try{await writeVault({accounts:accounts.map(a=>({index:a.index,label:a.label}))});setNotice("The account list was saved to the encrypted vault.");}catch(e){setNotice(e instanceof Error?e.message:"Could not save accounts.");}}
   async function revealPhrase(){setBusy(true);try{const record=await store.read();if(!record)throw new Error("Vault not found.");const payload=await decryptVault(record,revealPassword);setWalletPhrase(payload.recoveryPhrase);setPhraseVisible(true);setRevealPassword("");setNotice("Never share your recovery phrase.");}catch(e){setNotice(e instanceof Error?e.message:"Password verification failed.");}finally{setBusy(false);}}
   async function copyAddress(){if(active){await navigator.clipboard.writeText(active.address);setNotice("Address copied.");}}
   async function copyReceiveUri(){if(active){await navigator.clipboard.writeText(buildReceiveUri(active.address,receiveNetwork));setNotice("Network-specific receive URI copied.");}}
-  function closeWallet(){setVaultPassword("");setWalletPhrase("");setPhrase("");setAccounts([]);setTokens([]);setTransactions([]);setNetworks(defaults);setPhraseVisible(false);setProfileOpen(false);setMode("welcome");}
+  function closeWallet(){setVaultPassword("");setWalletPhrase("");setTonMnemonic(undefined);setPhrase("");setAccounts([]);setTokens([]);setTransactions([]);setNetworks(defaults);setPhraseVisible(false);setProfileOpen(false);setMode("welcome");}
   async function addCustomNetwork(){
     try{const chainId=Number(networkForm.chainId),decimals=Number(networkForm.decimals);if(!Number.isSafeInteger(chainId)||chainId<=0||!networkForm.name.trim()||!/^https?:\/\//i.test(networkForm.rpc))throw new Error("Enter a valid chain ID, network name, and HTTP(S) RPC URL.");
       if(networks.some(n=>n.chainId===chainId))throw new Error("This chain ID is already added.");
@@ -170,7 +179,7 @@ export default function App() {
   }
 
   return <main className="shell">
-    <header className="topbar"><div className="brand"><span className="brand-icon"><Wallet size={21}/></span><b>WalletFi</b></div><span className="pill">EVM Wallet · Development</span></header>
+    <header className="topbar"><div className="brand"><span className="brand-icon"><Wallet size={21}/></span><b>WalletFi</b></div><span className="pill">EVM + TON Wallet · Development</span></header>
     {mode==="loading"&&<section className="panel narrow"><p className="muted">Local wallet vault loading…</p></section>}
     {mode==="welcome"&&<section className="hero"><div className="orb"><Wallet size={42}/></div><p className="eyebrow">YOUR KEYS. YOUR ASSETS.</p><h1>Welcome to <em>WalletFi</em></h1><p className="muted">Get started with a self-custody EVM wallet.</p><div className="choice-grid"><button className="choice" onClick={beginImport}><KeyRound/><strong>Import an existing wallet</strong><span>Import with a 12-word recovery phrase</span></button><button className="choice" onClick={beginCreate}><Plus/><strong>Create a new wallet</strong><span>Generate a new 12-word phrase</span></button></div>{hasVault&&<button className="secondary unlock-existing" onClick={()=>setMode("unlock")}><LockKeyhole size={16}/> Unlock wallet on this device</button>}<p className="fine"><ShieldCheck size={14}/> Your recovery phrase and private keys are never sent to a server.</p></section>}
     {mode==="import"&&<section className="panel narrow"><button className="back" onClick={()=>setMode("welcome")}>← Back</button><KeyRound/><h2>Import an existing wallet</h2><p className="muted">Enter your 12 recovery words in the correct order.</p><textarea value={phrase} onChange={e=>setPhrase(e.target.value)} placeholder="Enter 12 words separated by spaces" rows={4}/><button className="primary" onClick={continueImport}>Verify phrase</button></section>}
@@ -184,7 +193,7 @@ export default function App() {
       {phraseVisible&&<div className="secret-box"><div className="row-between"><b>Recovery phrase</b><button className="icon-button" onClick={()=>setPhraseVisible(false)}><EyeOff size={16}/></button></div><div className="words">{walletPhrase.split(" ").map((w,i)=><div key={i}><small>{i+1}</small><b>{w}</b></div>)}</div></div>}
       <div className="account-toolbar"><label className="field">Active account<select value={activeIndex} onChange={e=>setActiveIndex(Number(e.target.value))}>{accounts.map((a,i)=><option key={a.id} value={i}>{a.label}</option>)}</select></label><button className="secondary" onClick={addAccount}><Plus size={15}/> Add account</button></div>
       <div className="address"><small>{active.label} · EVM address</small><code>{active.address}</code><button className="copy-button" onClick={copyAddress}><Copy size={14}/> Copy address</button></div>
-      <nav className="wallet-tabs"><button className={tab==="assets"?"active":""} onClick={()=>setTab("assets")}><Coins size={15}/> Assets</button><button className={tab==="networks"?"active":""} onClick={()=>setTab("networks")}><Network size={15}/> Networks</button><button className={tab==="tokens"?"active":""} onClick={()=>setTab("tokens")}><Plus size={15}/> Add Token</button><button className={tab==="send"?"active":""} onClick={()=>setTab("send")}>Send</button><button className={tab==="receive"?"active":""} onClick={()=>setTab("receive")}>Receive</button><button className={tab==="history"?"active":""} onClick={()=>setTab("history")}>History</button><button className={tab==="connect"?"active":""} onClick={()=>setTab("connect")}>Connect</button><button className={tab==="dapps"?"active":""} onClick={()=>setTab("dapps")}>dApps</button></nav>
+      <nav className="wallet-tabs"><button className={tab==="assets"?"active":""} onClick={()=>setTab("assets")}><Coins size={15}/> Assets</button><button className={tab==="networks"?"active":""} onClick={()=>setTab("networks")}><Network size={15}/> Networks</button><button className={tab==="tokens"?"active":""} onClick={()=>setTab("tokens")}><Plus size={15}/> Add Token</button><button className={tab==="send"?"active":""} onClick={()=>setTab("send")}>Send</button><button className={tab==="receive"?"active":""} onClick={()=>setTab("receive")}>Receive</button><button className={tab==="history"?"active":""} onClick={()=>setTab("history")}>History</button><button className={tab==="connect"?"active":""} onClick={()=>setTab("connect")}>Connect</button><button className={tab==="dapps"?"active":""} onClick={()=>setTab("dapps")}>dApps</button><button className={tab==="ton"?"active":""} onClick={()=>setTab("ton")}>TON · Gram</button></nav>
       {tab==="send"&&<div className="tab-content"><h3>Send Assets</h3><p className="muted">The signing key is derived locally from this wallet's recovery phrase. Secrets are never sent to a server.</p>
         <label className="field">Network<select value={sendNetwork} onChange={e=>{setSendNetwork(Number(e.target.value));setSendToken("native");}}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name}</option>)}</select></label>
         <label className="field">Asset<select value={sendToken} onChange={e=>setSendToken(e.target.value)}><option value="native">{networks.find(n=>n.chainId===sendNetwork)?.nativeCurrency.symbol??"Native coin"}</option>{tokens.filter(t=>t.chainId===sendNetwork&&t.enabled).map(t=><option key={t.address} value={t.address}>{t.symbol} · {t.name}</option>)}</select></label>
@@ -201,6 +210,7 @@ export default function App() {
         <p className="fine">History includes WalletFi sends and recent incoming ERC-20 Transfer logs (10,000 blocks) and native-coin transfers (1,000 blocks) per network. Older activity is not indexed.</p>
       </div>}
       <div style={{display:tab==="dapps"?"block":"none"}}><WalletProviderPanel phrase={walletPhrase} account={active} networks={networks}/></div>
+      {tab==="ton"&&<TonWalletPanel mnemonic={tonMnemonic} onSaveMnemonic={saveTonMnemonic} onNotice={setNotice}/>}
       {tab==="connect"&&<div className="tab-content"><h3>Connect an External Wallet</h3><p className="muted">Connect an injected EVM wallet such as MetaMask from its in-app browser or a compatible browser extension. No project ID is required.</p>
         <div className="network-row"><div><b>Connection status</b><small>{wcStatus}</small></div><span className={wcAccount?"toggle on":"toggle"}>{wcAccount?"Connected":"Not connected"}</span></div>
         {wcAccount&&<div className="address"><small>External wallet account</small><code>{wcAccount}</code></div>}
