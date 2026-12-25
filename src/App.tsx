@@ -8,6 +8,7 @@ import { inspectErc20Token } from "./walletfi/tokens/erc20";
 import type { VaultPayload, WalletTransaction } from "./walletfi/storage/vault-contract";
 import type { WalletAccount, EvmNetwork, TrackedToken } from "./walletfi/types";
 import { sendWalletAsset } from "./walletfi/transactions/send";
+import { scanIncomingErc20Transfers } from "./walletfi/transactions/incoming";
 import { connectWalletConnect } from "./walletfi/connectors/walletconnect";
 import QRCode from "qrcode";
 import { buildReceiveUri } from "./walletfi/receive/qr";
@@ -139,10 +140,21 @@ export default function App() {
           return {...tx,status:receipt.status===1?"confirmed" as const:"failed" as const,blockNumber:receipt.blockNumber};
         }catch{return tx;}
       }));
-      const byHash=new Map(updates.map(t=>[t.hash,t]));
-      const next=transactions.map(t=>byHash.get(t.hash)??t);
+      const byId=new Map(updates.map(t=>[t.id,t]));
+      const statusUpdated=transactions.map(t=>byId.get(t.id)??t);
+      const discovered:WalletTransaction[]=[];
+      for(const network of networks){
+        const networkTokens=tokens.filter(t=>t.enabled&&t.chainId===network.chainId);
+        if(!networkTokens.length)continue;
+        const provider=new JsonRpcProvider(network.rpcUrls[0],network.chainId);
+        discovered.push(...await scanIncomingErc20Transfers({
+          provider,network,tokens:networkTokens,address:active.address,
+          accountIndex:active.index,existing:statusUpdated
+        }));
+      }
+      const next=[...discovered,...statusUpdated].slice(0,300);
       setTransactions(next);await writeVault({transactions:next});
-      setNotice("Transaction status updated from the configured network RPCs.");
+      setNotice("Recent incoming ERC-20 transfers and pending send statuses were refreshed.");
     }catch(e){setNotice(e instanceof Error?e.message:"Could not refresh transaction history.");}
     finally{setRefreshingHistory(false);}
   }
@@ -175,8 +187,8 @@ export default function App() {
       </div>}
       {tab==="receive"&&<div className="tab-content"><h3>Receive Assets</h3><p className="muted">নেটওয়ার্ক নির্বাচন করে QR scan করুন অথবা address কপি করে পাঠান। QR-এ network chain ID যুক্ত থাকে।</p><label className="field">Receiving network<select value={receiveNetwork} onChange={e=>setReceiveNetwork(Number(e.target.value))}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name} · Chain {n.chainId}</option>)}</select></label><div className="receive-card">{receiveQr?<img className="receive-qr" src={receiveQr} alt={"Wallet receive QR for "+(networks.find(n=>n.chainId===receiveNetwork)?.name??"selected network")}/>:<div className="receive-qr-placeholder">Generating QR…</div>}<b>{networks.find(n=>n.chainId===receiveNetwork)?.name??"Selected network"}</b><small>Chain ID: {receiveNetwork}</small><code>{active.address}</code><div className="receive-actions"><button className="secondary" onClick={copyAddress}><Copy size={14}/> Copy address</button><button className="primary" onClick={copyReceiveUri}>Copy payment URI</button></div></div><p className="warning">শুধু নির্বাচিত network-এর asset এই address-এ পাঠান। ভুল network-এ পাঠালে asset হারাতে পারেন। QR-এ amount নির্দিষ্ট করা নেই।</p></div>}
       {tab==="history"&&<div className="tab-content"><div className="row-between"><h3>Transaction History</h3><button className="secondary" disabled={refreshingHistory} onClick={refreshHistory}><RefreshCw size={14}/>{refreshingHistory?"Checking…":"Refresh status"}</button></div>
-        {transactions.filter(t=>t.accountIndex===active.index).length===0?<div className="history-empty"><b>No transactions yet</b><small>এই account থেকে পাঠানো transaction এখানে দেখা যাবে।</small></div>:transactions.filter(t=>t.accountIndex===active.index).map(tx=>{const network=networks.find(n=>n.chainId===tx.chainId);return <div className="history-item" key={tx.id}><div className="history-top"><div><b>Sent {tx.assetSymbol}</b><small>{network?.name??("Chain "+tx.chainId)} · {new Date(tx.createdAt).toLocaleString()}</small></div><span className={"tx-status "+tx.status}>{tx.status}</span></div><strong className="history-amount">−{tx.amount} {tx.assetSymbol}</strong><small className="history-recipient">To: {tx.recipient}</small><code>{tx.hash}</code>{tx.blockNumber!==undefined&&<small>Block #{tx.blockNumber}</small>}{network?.blockExplorerUrls?.[0]&&<a href={network.blockExplorerUrls[0]+"/tx/"+tx.hash} target="_blank" rel="noreferrer">View on explorer ↗</a>}</div>;})}
-        <p className="fine">History only records transfers initiated from this WalletFi app. Incoming transfers and older activity are not indexed automatically.</p>
+        {transactions.filter(t=>t.accountIndex===active.index).length===0?<div className="history-empty"><b>No transactions yet</b><small>এই account থেকে পাঠানো transaction এখানে দেখা যাবে।</small></div>:transactions.filter(t=>t.accountIndex===active.index).map(tx=>{const network=networks.find(n=>n.chainId===tx.chainId);return <div className="history-item" key={tx.id}><div className="history-top"><div><b>{tx.direction==="received"?"Received":"Sent"} {tx.assetSymbol}</b><small>{network?.name??("Chain "+tx.chainId)} · {new Date(tx.createdAt).toLocaleString()}</small></div><span className={"tx-status "+tx.status}>{tx.status}</span></div><strong className="history-amount">{tx.direction==="received"?"+":"−"}{tx.amount} {tx.assetSymbol}</strong><small className="history-recipient">{tx.direction==="received"?"From: ":"To: "}{tx.recipient}</small><code>{tx.hash}</code>{tx.blockNumber!==undefined&&<small>Block #{tx.blockNumber}</small>}{network?.blockExplorerUrls?.[0]&&<a href={network.blockExplorerUrls[0]+"/tx/"+tx.hash} target="_blank" rel="noreferrer">View on explorer ↗</a>}</div>;})}
+        <p className="fine">History includes WalletFi sends and recent incoming ERC-20 Transfer logs from the last 10,000 blocks per network. Native-coin incoming transfers and older activity are not indexed.</p>
       </div>}
       {tab==="connect"&&<div className="tab-content"><h3>WalletConnect</h3><p className="muted">অন্য wallet বা dApp-এর সঙ্গে WalletConnect session তৈরি করুন। WalletConnect Cloud থেকে নিজের Project ID ব্যবহার করুন।</p>
         <label className="field">WalletConnect Project ID<input value={wcProjectId} onChange={e=>setWcProjectId(e.target.value)} placeholder="Your WalletConnect project ID"/></label>
