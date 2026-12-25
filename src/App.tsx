@@ -1,140 +1,105 @@
 import { useEffect, useMemo, useState } from "react";
-import { Wallet, Plus, KeyRound, ShieldCheck, Eye, EyeOff, Copy, LockKeyhole, LogOut, UserRound, ChevronDown } from "lucide-react";
+import { Contract, JsonRpcProvider, formatEther, formatUnits, isAddress, getAddress } from "ethers";
+import { Wallet, Plus, KeyRound, ShieldCheck, Eye, EyeOff, Copy, LockKeyhole, LogOut, UserRound, ChevronDown, Network, Coins, RefreshCw, Trash2 } from "lucide-react";
 import { createRecoveryPhrase, deriveAccount, getBackupChallenge, validateRecoveryPhrase, verifyBackupChallenge } from "./walletfi/accounts/hd-wallet";
 import { encryptVault, decryptVault } from "./walletfi/security/vault-crypto";
 import { IndexedDbVaultStore } from "./walletfi/storage/indexeddb-store";
+import { inspectErc20Token } from "./walletfi/tokens/erc20";
 import type { VaultPayload } from "./walletfi/storage/vault-contract";
-import type { WalletAccount } from "./walletfi/types";
+import type { WalletAccount, EvmNetwork, TrackedToken } from "./walletfi/types";
 
 type Mode = "loading" | "welcome" | "import" | "create" | "verify" | "password" | "unlock" | "wallet";
 type Purpose = "create" | "import";
+type Tab = "assets" | "networks" | "tokens";
 const store = new IndexedDbVaultStore();
-
+const defaults: EvmNetwork[] = [
+  {chainId:1,name:"Ethereum",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:["https://cloudflare-eth.com"],blockExplorerUrls:["https://etherscan.io"]},
+  {chainId:137,name:"Polygon",nativeCurrency:{name:"POL",symbol:"POL",decimals:18},rpcUrls:["https://polygon-rpc.com"],blockExplorerUrls:["https://polygonscan.com"]},
+  {chainId:42161,name:"Arbitrum One",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:["https://arb1.arbitrum.io/rpc"],blockExplorerUrls:["https://arbiscan.io"]},
+  {chainId:10,name:"Optimism",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:["https://mainnet.optimism.io"],blockExplorerUrls:["https://optimistic.etherscan.io"]},
+  {chainId:8453,name:"Base",nativeCurrency:{name:"Ether",symbol:"ETH",decimals:18},rpcUrls:["https://mainnet.base.org"],blockExplorerUrls:["https://basescan.org"]},
+  {chainId:56,name:"BNB Smart Chain",nativeCurrency:{name:"BNB",symbol:"BNB",decimals:18},rpcUrls:["https://bsc-dataseed.binance.org"],blockExplorerUrls:["https://bscscan.com"]},
+  {chainId:43114,name:"Avalanche C-Chain",nativeCurrency:{name:"AVAX",symbol:"AVAX",decimals:18},rpcUrls:["https://api.avax.network/ext/bc/C/rpc"],blockExplorerUrls:["https://snowtrace.io"]}
+];
+const erc20Abi = ["function balanceOf(address) view returns (uint256)"];
 export default function App() {
-  const [mode,setMode]=useState<Mode>("loading");
-  const [hasVault,setHasVault]=useState(false);
-  const [phrase,setPhrase]=useState("");
-  const [purpose,setPurpose]=useState<Purpose>("create");
-  const [challenge,setChallenge]=useState<{positions:number[];words:string[]}|null>(null);
-  const [answers,setAnswers]=useState(["","","",""]);
-  const [password,setPassword]=useState("");
-  const [confirmPassword,setConfirmPassword]=useState("");
-  const [unlockPassword,setUnlockPassword]=useState("");
-  const [accounts,setAccounts]=useState<WalletAccount[]>([]);
-  const [activeIndex,setActiveIndex]=useState(0);
-  const [profileOpen,setProfileOpen]=useState(false);
-  const [revealPassword,setRevealPassword]=useState("");
-  const [phraseVisible,setPhraseVisible]=useState(false);
-  const [busy,setBusy]=useState(false);
-  const [notice,setNotice]=useState("");
-  const [walletPhrase,setWalletPhrase]=useState("");
-
-  useEffect(()=>{ let alive=true; store.read().then(record=>{if(alive){setHasVault(!!record);setMode("welcome");}}).catch(()=>{if(alive){setNotice("Local wallet storage is unavailable in this browser.");setMode("welcome");}}); return ()=>{alive=false;}; },[]);
-  const active=accounts[activeIndex] ?? accounts[0];
-  const words=useMemo(()=>phrase.trim().split(/\s+/).filter(Boolean),[phrase]);
-
-  function beginCreate(){
-    const next=createRecoveryPhrase();setPhrase(next);setPurpose("create");setChallenge(null);setAnswers(["","","",""]);setMode("create");
-  }
+  const [mode,setMode]=useState<Mode>("loading"),[hasVault,setHasVault]=useState(false),[phrase,setPhrase]=useState(""),[purpose,setPurpose]=useState<Purpose>("create");
+  const [challenge,setChallenge]=useState<{positions:number[];words:string[]}|null>(null),[answers,setAnswers]=useState(["","","",""]);
+  const [password,setPassword]=useState(""),[confirmPassword,setConfirmPassword]=useState(""),[unlockPassword,setUnlockPassword]=useState("");
+  const [accounts,setAccounts]=useState<WalletAccount[]>([]),[activeIndex,setActiveIndex]=useState(0),[profileOpen,setProfileOpen]=useState(false);
+  const [revealPassword,setRevealPassword]=useState(""),[phraseVisible,setPhraseVisible]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+  const [walletPhrase,setWalletPhrase]=useState(""),[vaultPassword,setVaultPassword]=useState("");
+  const [networks,setNetworks]=useState<EvmNetwork[]>(defaults),[tokens,setTokens]=useState<TrackedToken[]>([]),[tab,setTab]=useState<Tab>("assets");
+  const [selectedChain,setSelectedChain]=useState(1),[tokenAddress,setTokenAddress]=useState(""),[networkForm,setNetworkForm]=useState({chainId:"",name:"",symbol:"",currencyName:"",rpc:"",explorer:"",decimals:"18"});
+  const [balances,setBalances]=useState<Record<string,string>>({}),[loadingBalances,setLoadingBalances]=useState(false);
+  useEffect(()=>{let alive=true;store.read().then(r=>{if(alive){setHasVault(!!r);setMode("welcome");}}).catch(()=>{if(alive){setNotice("Local wallet storage is unavailable.");setMode("welcome");}});return()=>{alive=false;};},[]);
+  const active=accounts[activeIndex]??accounts[0], words=useMemo(()=>phrase.trim().split(/\s+/).filter(Boolean),[phrase]);
+  function beginCreate(){setPhrase(createRecoveryPhrase());setPurpose("create");setChallenge(null);setAnswers(["","","",""]);setMode("create");}
   function beginImport(){setPhrase("");setPurpose("import");setMode("import");}
-  function continueImport(){
-    if(!validateRecoveryPhrase(phrase)){setNotice("১২টি সঠিক recovery word সঠিক ক্রমে লিখুন।");return;}
-    setNotice("");setMode("password");
-  }
-  function beginBackup(){
-    setChallenge(getBackupChallenge(phrase));setAnswers(["","","",""]);setMode("verify");
-  }
-  function verifyBackup(){
-    if(!challenge || !verifyBackupChallenge(phrase,challenge.positions,answers)){setNotice("চারটি শব্দের নির্বাচন সঠিক হয়নি।");return;}
-    setNotice("");setMode("password");
+  function continueImport(){if(!validateRecoveryPhrase(phrase)){setNotice("১২টি সঠিক recovery word সঠিক ক্রমে লিখুন।");return;}setNotice("");setMode("password");}
+  function beginBackup(){setChallenge(getBackupChallenge(phrase));setAnswers(["","","",""]);setMode("verify");}
+  function verifyBackup(){if(!challenge||!verifyBackupChallenge(phrase,challenge.positions,answers)){setNotice("চারটি শব্দের নির্বাচন সঠিক হয়নি।");return;}setNotice("");setMode("password");}
+  async function writeVault(extra: Partial<VaultPayload> = {}) {
+    if(!vaultPassword) throw new Error("Vault locked; unlock again to save settings.");
+    const record=await store.read();if(!record)throw new Error("Wallet vault not found.");
+    const payload=await decryptVault(record,vaultPassword);
+    await store.write(await encryptVault({...payload,networks,tokens,...extra},vaultPassword));
   }
   async function saveNewVault(){
-    if(password.length<10){setNotice("কমপক্ষে ১০ অক্ষরের শক্তিশালী password দিন।");return;}
-    if(password!==confirmPassword){setNotice("দুটি password মিলছে না।");return;}
-    if(!validateRecoveryPhrase(phrase)){setNotice("Recovery phrase invalid.");return;}
-    setBusy(true);
-    try{
-      const first=deriveAccount(phrase,0);
-      const payload:VaultPayload={recoveryPhrase:phrase.trim().toLowerCase(),accounts:[{index:0,label:"Account 1"}]};
-      await store.write(await encryptVault(payload,password));
-      setWalletPhrase(payload.recoveryPhrase);setAccounts([first]);setActiveIndex(0);setHasVault(true);setPassword("");setConfirmPassword("");setNotice("");setMode("wallet");
-    }catch(e){setNotice(e instanceof Error?e.message:"Wallet save failed.");}
-    finally{setBusy(false);}
+    if(password.length<10){setNotice("কমপক্ষে ১০ অক্ষরের শক্তিশালী password দিন।");return;}if(password!==confirmPassword){setNotice("দুটি password মিলছে না।");return;}
+    if(!validateRecoveryPhrase(phrase)){setNotice("Recovery phrase invalid.");return;}setBusy(true);
+    try{const first=deriveAccount(phrase,0),payload:VaultPayload={recoveryPhrase:phrase.trim().toLowerCase(),accounts:[{index:0,label:"Account 1"}],networks:defaults,tokens:[]};
+      await store.write(await encryptVault(payload,password));setVaultPassword(password);setWalletPhrase(payload.recoveryPhrase);setAccounts([first]);setActiveIndex(0);setNetworks(defaults);setTokens([]);setHasVault(true);setPassword("");setConfirmPassword("");setNotice("");setMode("wallet");
+    }catch(e){setNotice(e instanceof Error?e.message:"Wallet save failed.");}finally{setBusy(false);}
   }
-  async function unlockExisting(){
-    setBusy(true);
-    try{
-      const record=await store.read();
-      if(!record)throw new Error("এই ডিভাইসে কোনো saved wallet পাওয়া যায়নি।");
-      const payload=await decryptVault(record,unlockPassword);
-      if(!validateRecoveryPhrase(payload.recoveryPhrase))throw new Error("Vault recovery data invalid.");
-      const restored=payload.accounts.map(a=>({...deriveAccount(payload.recoveryPhrase,a.index),label:a.label}));
-      setWalletPhrase(payload.recoveryPhrase);setAccounts(restored.length?restored:[deriveAccount(payload.recoveryPhrase)]);setActiveIndex(0);setUnlockPassword("");setNotice("");setMode("wallet");
-    }catch(e){setNotice(e instanceof Error?e.message:"Wallet unlock failed.");}
-    finally{setBusy(false);}
+  async function unlockExisting(){setBusy(true);try{const record=await store.read();if(!record)throw new Error("এই ডিভাইসে কোনো saved wallet পাওয়া যায়নি।");
+    const payload=await decryptVault(record,unlockPassword);if(!validateRecoveryPhrase(payload.recoveryPhrase))throw new Error("Vault recovery data invalid.");
+    const restored=payload.accounts.map(a=>({...deriveAccount(payload.recoveryPhrase,a.index),label:a.label}));
+    setWalletPhrase(payload.recoveryPhrase);setAccounts(restored.length?restored:[deriveAccount(payload.recoveryPhrase)]);setActiveIndex(0);setVaultPassword(unlockPassword);
+    setNetworks(payload.networks?.length?payload.networks:defaults);setTokens(payload.tokens??[]);setUnlockPassword("");setNotice("");setMode("wallet");
+  }catch(e){setNotice(e instanceof Error?e.message:"Wallet unlock failed.");}finally{setBusy(false);}}
+  async function addAccount(){const nextIndex=Math.max(-1,...accounts.map(a=>a.index))+1,next=[...accounts,deriveAccount(walletPhrase,nextIndex)];setAccounts(next);setActiveIndex(next.length-1);try{await writeVault({accounts:next.map(a=>({index:a.index,label:a.label}))});setNotice("নতুন account encrypted vault-এ সংরক্ষিত হয়েছে।");}catch(e){setNotice(e instanceof Error?e.message:"Account save failed.");}}
+  async function saveAccountList(){try{await writeVault({accounts:accounts.map(a=>({index:a.index,label:a.label}))});setNotice("Account list encrypted vault-এ সংরক্ষিত হয়েছে।");}catch(e){setNotice(e instanceof Error?e.message:"Could not save accounts.");}}
+  async function revealPhrase(){setBusy(true);try{const record=await store.read();if(!record)throw new Error("Vault not found.");const payload=await decryptVault(record,revealPassword);setWalletPhrase(payload.recoveryPhrase);setPhraseVisible(true);setRevealPassword("");setNotice("Phrase কাউকে দেখাবেন না।");}catch(e){setNotice(e instanceof Error?e.message:"Password verification failed.");}finally{setBusy(false);}}
+  async function copyAddress(){if(active){await navigator.clipboard.writeText(active.address);setNotice("Address copied.");}}
+  function closeWallet(){setVaultPassword("");setWalletPhrase("");setPhrase("");setAccounts([]);setTokens([]);setNetworks(defaults);setPhraseVisible(false);setProfileOpen(false);setMode("welcome");}
+  async function addCustomNetwork(){
+    try{const chainId=Number(networkForm.chainId),decimals=Number(networkForm.decimals);if(!Number.isSafeInteger(chainId)||chainId<=0||!networkForm.name.trim()||!/^https?:\/\//i.test(networkForm.rpc))throw new Error("Valid chain ID, name and HTTP(S) RPC URL দিন.");
+      if(networks.some(n=>n.chainId===chainId))throw new Error("এই Chain ID আগে থেকেই যোগ করা আছে.");
+      const n:EvmNetwork={chainId,name:networkForm.name.trim(),nativeCurrency:{name:networkForm.currencyName.trim()||networkForm.symbol,symbol:networkForm.symbol.trim().toUpperCase(),decimals},rpcUrls:[networkForm.rpc.trim()],blockExplorerUrls:networkForm.explorer.trim()?[networkForm.explorer.trim()]:[]};
+      if(!n.nativeCurrency.symbol)throw new Error("Native currency symbol দিন.");const provider=new JsonRpcProvider(n.rpcUrls[0],chainId);const actual=await provider.getNetwork();if(Number(actual.chainId)!==chainId)throw new Error("RPC endpoint-এর Chain ID মেলেনি.");
+      const next=[...networks,n];setNetworks(next);setSelectedChain(chainId);await writeVault({networks:next});setNetworkForm({chainId:"",name:"",symbol:"",currencyName:"",rpc:"",explorer:"",decimals:"18"});setNotice("Network যাচাই করে encrypted vault-এ যোগ করা হয়েছে.");
+    }catch(e){setNotice(e instanceof Error?e.message:"Network add failed.");}
   }
-  async function addAccount(){
-    const nextIndex=Math.max(-1,...accounts.map(a=>a.index))+1;
-    const next=[...accounts,deriveAccount(walletPhrase,nextIndex)];
-    setAccounts(next);setActiveIndex(next.length-1);
-    setNotice("নতুন account এই session-এ তৈরি হয়েছে। স্থায়ীভাবে রাখতে Profile → Save accounts ব্যবহার করুন।");
-  }
-  async function saveAccountList(){
-    const pass=window.prompt("Vault password দিয়ে account list save করুন:");
-    if(!pass)return;
-    setBusy(true);
-    try{
-      const record=await store.read();if(!record)throw new Error("Wallet vault not found.");
-      const payload=await decryptVault(record,pass);
-      await store.write(await encryptVault({...payload,accounts:accounts.map(a=>({index:a.index,label:a.label}))},pass));
-      setNotice("Account list encrypted vault-এ সংরক্ষিত হয়েছে।");
-    }catch(e){setNotice(e instanceof Error?e.message:"Could not save accounts.");}
-    finally{setBusy(false);}
-  }
-  async function revealPhrase(){
-    setBusy(true);
-    try{
-      const record=await store.read();if(!record)throw new Error("Vault not found.");
-      const payload=await decryptVault(record,revealPassword);
-      setWalletPhrase(payload.recoveryPhrase);setPhraseVisible(true);setRevealPassword("");setNotice("Phrase কাউকে দেখাবেন না। নিরাপদ স্থানে backup নিন।");
-    }catch(e){setNotice(e instanceof Error?e.message:"Password verification failed.");}
-    finally{setBusy(false);}
-  }
-  async function copyAddress(){
-    if(!active)return;
-    await navigator.clipboard.writeText(active.address);
-    setNotice("Address copied.");
-  }
-  function closeWallet(){setWalletPhrase("");setPhrase("");setAccounts([]);setPhraseVisible(false);setProfileOpen(false);setMode("welcome");}
-  function resetToWelcome(){setNotice("");setMode("welcome");}
-
+  async function removeNetwork(chainId:number){const next=networks.filter(n=>n.chainId!==chainId);setNetworks(next);setTokens(old=>old.filter(t=>t.chainId!==chainId));try{await writeVault({networks:next,tokens:tokens.filter(t=>t.chainId!==chainId)});setNotice("Network ও ওই network-এর tracked tokens সরানো হয়েছে.");}catch(e){setNotice(e instanceof Error?e.message:"Network remove failed.");}}
+  async function addErc20(){setBusy(true);try{const n=networks.find(x=>x.chainId===selectedChain);if(!n)throw new Error("আগে network নির্বাচন করুন.");const metadata=await inspectErc20Token(n,tokenAddress);
+    if(tokens.some(t=>t.chainId===n.chainId&&t.address.toLowerCase()===metadata.address.toLowerCase()))throw new Error("Token আগে থেকেই যোগ করা আছে.");
+    const next=[...tokens,{...metadata,address:getAddress(metadata.address),enabled:true}];setTokens(next);await writeVault({tokens:next});setTokenAddress("");setTab("assets");setNotice(metadata.symbol+" token Assets-এ যোগ হয়েছে.");
+  }catch(e){setNotice(e instanceof Error?e.message:"Token metadata পড়া যায়নি.");}finally{setBusy(false);}}
+  async function toggleToken(token:TrackedToken){const next=tokens.map(t=>t.chainId===token.chainId&&t.address.toLowerCase()===token.address.toLowerCase()?{...t,enabled:!t.enabled}:t);setTokens(next);try{await writeVault({tokens:next});setNotice(token.symbol+(token.enabled?" Assets থেকে লুকানো হয়েছে.":" Assets-এ দেখানো হবে."));}catch(e){setNotice(e instanceof Error?e.message:"Token setting save failed.");}}
+  async function refreshAssets(){if(!active)return;setLoadingBalances(true);const out:Record<string,string>={};for(const n of networks){try{const p=new JsonRpcProvider(n.rpcUrls[0],n.chainId);out[n.chainId+":native"]=formatEther(await p.getBalance(active.address));for(const t of tokens.filter(x=>x.chainId===n.chainId&&x.enabled)){try{const c=new Contract(t.address,erc20Abi,p);const raw=await c.balanceOf(active.address) as bigint;out[n.chainId+":"+t.address.toLowerCase()]=formatUnits(raw,t.decimals);}catch{out[n.chainId+":"+t.address.toLowerCase()]="Unavailable";}}}catch{out[n.chainId+":native"]="RPC unavailable";}}setBalances(out);setLoadingBalances(false);}
   return <main className="shell">
     <header className="topbar"><div className="brand"><span className="brand-icon"><Wallet size={21}/></span><b>WalletFi</b></div><span className="pill">EVM Wallet · Development</span></header>
     {mode==="loading"&&<section className="panel narrow"><p className="muted">Local wallet vault loading…</p></section>}
-    {mode==="welcome"&&<section className="hero">
-      <div className="orb"><Wallet size={42}/></div><p className="eyebrow">YOUR KEYS. YOUR ASSETS.</p><h1>Welcome to <em>WalletFi</em></h1><p className="muted">একটি self-custody EVM wallet দিয়ে শুরু করুন।</p>
-      <div className="choice-grid">
-        <button className="choice" onClick={beginImport}><KeyRound/><strong>আগের Wallet খুলুন</strong><span>১২ শব্দের recovery phrase দিয়ে import করুন</span></button>
-        <button className="choice" onClick={beginCreate}><Plus/><strong>নতুন Wallet তৈরি করুন</strong><span>নতুন ১২ শব্দের phrase generate করুন</span></button>
-      </div>
-      {hasVault&&<button className="secondary unlock-existing" onClick={()=>setMode("unlock")}><LockKeyhole size={16}/> এই ডিভাইসের saved wallet খুলুন</button>}
-      <p className="fine"><ShieldCheck size={14}/> Recovery phrase ও private key সার্ভারে পাঠানো হয় না।</p>
-    </section>}
-    {mode==="import"&&<section className="panel narrow"><button className="back" onClick={resetToWelcome}>← Back</button><KeyRound/><h2>আগের Wallet খুলুন</h2><p className="muted">আপনার ১২টি recovery word সঠিক ক্রমে লিখুন।</p><textarea value={phrase} onChange={e=>setPhrase(e.target.value)} placeholder="১২টি word space দিয়ে লিখুন" rows={4} autoCapitalize="none" spellCheck={false}/><button className="primary" onClick={continueImport}>Phrase যাচাই করুন</button></section>}
-    {mode==="create"&&<section className="panel narrow"><button className="back" onClick={resetToWelcome}>← Back</button><ShieldCheck/><h2>আপনার Recovery Phrase</h2><p className="warning">এই ১২টি শব্দ offline-এ নিরাপদ স্থানে লিখে রাখুন। কাউকে দেবেন না। হারালে Wallet পুনরুদ্ধার করা যাবে না।</p><div className="words">{words.map((word,i)=><div key={i}><small>{i+1}</small><b>{word}</b></div>)}</div><div className="actions"><button className="secondary" onClick={beginBackup}>Backup করেছি</button><button className="primary" onClick={()=>setMode("password")}>Skip</button></div><p className="fine">Backup করলে পরের ধাপে ৪টি শব্দ যাচাই হবে। Skip করলে verification হবে না।</p></section>}
-    {mode==="verify"&&challenge&&<section className="panel narrow"><button className="back" onClick={()=>setMode("create")}>← Back</button><h2>Recovery Phrase যাচাই</h2><p className="muted">নির্দিষ্ট position-এর সঠিক শব্দ dropdown থেকে নির্বাচন করুন।</p>{challenge.positions.map((p,i)=><label className="field" key={p}>শব্দ #{p+1}<select value={answers[i]} onChange={e=>setAnswers(old=>old.map((v,j)=>j===i?e.target.value:v))}><option value="">শব্দ নির্বাচন করুন</option>{words.map((word,idx)=><option key={idx} value={word}>{word}</option>)}</select></label>)}<button className="primary" onClick={verifyBackup}>Verify Backup</button></section>}
-    {mode==="password"&&<section className="panel narrow"><button className="back" onClick={()=>setMode(purpose==="create"?"create":"import")}>← Back</button><LockKeyhole/><h2>Wallet password সেট করুন</h2><p className="muted">এই password দিয়ে এই ডিভাইসের encrypted wallet vault খুলবেন। এটি recovery phrase-এর বিকল্প নয়।</p><label className="field">Password<input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="কমপক্ষে ১০ অক্ষর"/></label><label className="field">Confirm password<input type="password" autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} placeholder="আবার password লিখুন"/></label><button className="primary" disabled={busy} onClick={saveNewVault}>{busy?"Saving…":"Create encrypted wallet"}</button></section>}
-    {mode==="unlock"&&<section className="panel narrow"><button className="back" onClick={resetToWelcome}>← Back</button><LockKeyhole/><h2>Saved Wallet খুলুন</h2><label className="field">Wallet password<input type="password" autoComplete="current-password" value={unlockPassword} onChange={e=>setUnlockPassword(e.target.value)} placeholder="আপনার wallet password"/></label><button className="primary" disabled={busy} onClick={unlockExisting}>{busy?"Unlocking…":"Unlock Wallet"}</button><p className="fine">Password ভুলে গেলে recovery phrase দিয়ে নতুন করে import করতে পারবেন।</p></section>}
+    {mode==="welcome"&&<section className="hero"><div className="orb"><Wallet size={42}/></div><p className="eyebrow">YOUR KEYS. YOUR ASSETS.</p><h1>Welcome to <em>WalletFi</em></h1><p className="muted">একটি self-custody EVM wallet দিয়ে শুরু করুন।</p><div className="choice-grid"><button className="choice" onClick={beginImport}><KeyRound/><strong>আগের Wallet খুলুন</strong><span>১২ শব্দের recovery phrase দিয়ে import করুন</span></button><button className="choice" onClick={beginCreate}><Plus/><strong>নতুন Wallet তৈরি করুন</strong><span>নতুন ১২ শব্দের phrase generate করুন</span></button></div>{hasVault&&<button className="secondary unlock-existing" onClick={()=>setMode("unlock")}><LockKeyhole size={16}/> এই ডিভাইসের saved wallet খুলুন</button>}<p className="fine"><ShieldCheck size={14}/> Recovery phrase ও private key সার্ভারে পাঠানো হয় না।</p></section>}
+    {mode==="import"&&<section className="panel narrow"><button className="back" onClick={()=>setMode("welcome")}>← Back</button><KeyRound/><h2>আগের Wallet খুলুন</h2><p className="muted">আপনার ১২টি recovery word সঠিক ক্রমে লিখুন।</p><textarea value={phrase} onChange={e=>setPhrase(e.target.value)} placeholder="১২টি word space দিয়ে লিখুন" rows={4}/><button className="primary" onClick={continueImport}>Phrase যাচাই করুন</button></section>}
+    {mode==="create"&&<section className="panel narrow"><button className="back" onClick={()=>setMode("welcome")}>← Back</button><ShieldCheck/><h2>আপনার Recovery Phrase</h2><p className="warning">এই ১২টি শব্দ offline-এ নিরাপদ স্থানে লিখে রাখুন। কাউকে দেবেন না।</p><div className="words">{words.map((w,i)=><div key={i}><small>{i+1}</small><b>{w}</b></div>)}</div><div className="actions"><button className="secondary" onClick={beginBackup}>Backup করেছি</button><button className="primary" onClick={()=>setMode("password")}>Skip</button></div></section>}
+    {mode==="verify"&&challenge&&<section className="panel narrow"><button className="back" onClick={()=>setMode("create")}>← Back</button><h2>Recovery Phrase যাচাই</h2>{challenge.positions.map((p,i)=><label className="field" key={p}>শব্দ #{p+1}<select value={answers[i]} onChange={e=>setAnswers(old=>old.map((v,j)=>j===i?e.target.value:v))}><option value="">শব্দ নির্বাচন করুন</option>{words.map((w,j)=><option key={j} value={w}>{w}</option>)}</select></label>)}<button className="primary" onClick={verifyBackup}>Verify Backup</button></section>}
+    {mode==="password"&&<section className="panel narrow"><button className="back" onClick={()=>setMode(purpose==="create"?"create":"import")}>← Back</button><LockKeyhole/><h2>Wallet password সেট করুন</h2><label className="field">Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="কমপক্ষে ১০ অক্ষর"/></label><label className="field">Confirm password<input type="password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)}/></label><button className="primary" disabled={busy} onClick={saveNewVault}>{busy?"Saving…":"Create encrypted wallet"}</button></section>}
+    {mode==="unlock"&&<section className="panel narrow"><button className="back" onClick={()=>setMode("welcome")}>← Back</button><LockKeyhole/><h2>Saved Wallet খুলুন</h2><label className="field">Wallet password<input type="password" value={unlockPassword} onChange={e=>setUnlockPassword(e.target.value)}/></label><button className="primary" disabled={busy} onClick={unlockExisting}>Unlock Wallet</button></section>}
     {mode==="wallet"&&active&&<section className="panel">
       <div className="wallet-head"><div><p className="eyebrow">WALLET READY</p><h2>My Wallet</h2></div><button className="profile-button" onClick={()=>setProfileOpen(v=>!v)}><UserRound size={16}/> Profile <ChevronDown size={14}/></button></div>
-      {profileOpen&&<div className="profile-menu"><button onClick={()=>{setPhraseVisible(false);setRevealPassword("");setNotice("Phrase দেখার জন্য vault password যাচাই করুন।");}}> <Eye size={15}/> Recovery phrase দেখুন</button><label className="field">Password পুনরায় দিন<input type="password" value={revealPassword} onChange={e=>setRevealPassword(e.target.value)} placeholder="Vault password"/></label><button className="secondary" disabled={busy||!revealPassword} onClick={revealPhrase}>Verify & Reveal phrase</button><button onClick={saveAccountList}>Encrypted account list save</button><button onClick={closeWallet}><LogOut size={15}/> Lock wallet</button></div>}
-      {phraseVisible&&<div className="secret-box"><div className="row-between"><b>Recovery phrase</b><button className="icon-button" onClick={()=>setPhraseVisible(false)}><EyeOff size={16}/></button></div><div className="words">{walletPhrase.split(" ").map((w,i)=><div key={i}><small>{i+1}</small><b>{w}</b></div>)}</div><p className="warning">এটি সম্পূর্ণ wallet-এর master recovery phrase। কখনো screenshot, chat বা website-এ শেয়ার করবেন না।</p></div>}
+      {profileOpen&&<div className="profile-menu"><button onClick={()=>{setPhraseVisible(false);setRevealPassword("");setNotice("Phrase দেখার জন্য vault password যাচাই করুন.");}}><Eye size={15}/> Recovery phrase দেখুন</button><label className="field">Password পুনরায় দিন<input type="password" value={revealPassword} onChange={e=>setRevealPassword(e.target.value)}/></label><button className="secondary" disabled={busy||!revealPassword} onClick={revealPhrase}>Verify & Reveal phrase</button><button onClick={saveAccountList}>Encrypted account list save</button><button onClick={closeWallet}><LogOut size={15}/> Lock wallet</button></div>}
+      {phraseVisible&&<div className="secret-box"><div className="row-between"><b>Recovery phrase</b><button className="icon-button" onClick={()=>setPhraseVisible(false)}><EyeOff size={16}/></button></div><div className="words">{walletPhrase.split(" ").map((w,i)=><div key={i}><small>{i+1}</small><b>{w}</b></div>)}</div></div>}
       <div className="account-toolbar"><label className="field">Active account<select value={activeIndex} onChange={e=>setActiveIndex(Number(e.target.value))}>{accounts.map((a,i)=><option key={a.id} value={i}>{a.label}</option>)}</select></label><button className="secondary" onClick={addAccount}><Plus size={15}/> Add account</button></div>
       <div className="address"><small>{active.label} · EVM address</small><code>{active.address}</code><button className="copy-button" onClick={copyAddress}><Copy size={14}/> Copy address</button></div>
+      <nav className="wallet-tabs"><button className={tab==="assets"?"active":""} onClick={()=>setTab("assets")}><Coins size={15}/> Assets</button><button className={tab==="networks"?"active":""} onClick={()=>setTab("networks")}><Network size={15}/> Networks</button><button className={tab==="tokens"?"active":""} onClick={()=>setTab("tokens")}><Plus size={15}/> Add Token</button></nav>
+      {tab==="assets"&&<div className="tab-content"><div className="row-between"><h3>Assets</h3><button className="secondary" disabled={loadingBalances} onClick={refreshAssets}><RefreshCw size={14}/> {loadingBalances?"Loading…":"Refresh balances"}</button></div>{networks.map(n=><div className="asset-network" key={n.chainId}><h4>{n.name}</h4><div className="asset-row"><div><b>{n.nativeCurrency.symbol}</b><small>Native asset</small></div><strong>{balances[n.chainId+":native"]??"—"}</strong></div>{tokens.filter(t=>t.chainId===n.chainId&&t.enabled).map(t=><div className="asset-row" key={t.address}><div><b>{t.symbol}</b><small>{t.name}</small></div><strong>{balances[n.chainId+":"+t.address.toLowerCase()]??"—"}</strong></div>)}</div>)}<p className="fine">Balances are read from each configured RPC. “—” means refresh is needed.</p></div>}
+      {tab==="networks"&&<div className="tab-content"><h3>Supported EVM Networks</h3><p className="muted">Built-in network list এবং custom EVM chain যোগ করুন। Custom RPC-এর Chain ID যাচাই করা হয়।</p>{networks.map(n=><div className="network-row" key={n.chainId}><div><b>{n.name}</b><small>Chain ID: {n.chainId} · {n.nativeCurrency.symbol}</small></div><button className="icon-button" title="Remove network" onClick={()=>removeNetwork(n.chainId)}><Trash2 size={15}/></button></div>)}<h3>Add Custom Network</h3><div className="form-grid"><label className="field">Chain ID<input value={networkForm.chainId} onChange={e=>setNetworkForm({...networkForm,chainId:e.target.value})} placeholder="e.g. 11155111"/></label><label className="field">Network name<input value={networkForm.name} onChange={e=>setNetworkForm({...networkForm,name:e.target.value})} placeholder="Sepolia"/></label><label className="field">Native symbol<input value={networkForm.symbol} onChange={e=>setNetworkForm({...networkForm,symbol:e.target.value})} placeholder="ETH"/></label><label className="field">Currency name<input value={networkForm.currencyName} onChange={e=>setNetworkForm({...networkForm,currencyName:e.target.value})} placeholder="Ether"/></label><label className="field full">RPC URL<input value={networkForm.rpc} onChange={e=>setNetworkForm({...networkForm,rpc:e.target.value})} placeholder="https://..."/></label><label className="field full">Block explorer URL (optional)<input value={networkForm.explorer} onChange={e=>setNetworkForm({...networkForm,explorer:e.target.value})} placeholder="https://..."/></label><label className="field">Decimals<input value={networkForm.decimals} onChange={e=>setNetworkForm({...networkForm,decimals:e.target.value})}/></label></div><button className="primary" disabled={busy} onClick={addCustomNetwork}>Verify & Add Network</button></div>}
+      {tab==="tokens"&&<div className="tab-content"><h3>Add ERC-20 Token</h3><p className="muted">Network নির্বাচন করে contract address দিন। Name, symbol ও decimals সরাসরি contract থেকে পড়া হবে।</p><label className="field">Network<select value={selectedChain} onChange={e=>setSelectedChain(Number(e.target.value))}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name} ({n.chainId})</option>)}</select></label><label className="field">Token contract address<input value={tokenAddress} onChange={e=>setTokenAddress(e.target.value)} placeholder="0x..."/></label><button className="primary" disabled={busy||!isAddress(tokenAddress)} onClick={addErc20}>{busy?"Reading contract…":"Inspect & Add Token"}</button><h3>Tracked Tokens</h3>{tokens.map(t=><div className="network-row" key={t.chainId+":"+t.address}><div><b>{t.symbol} · {t.name}</b><small>{networks.find(n=>n.chainId===t.chainId)?.name??t.chainId} · {t.address.slice(0,8)}…{t.address.slice(-6)}</small></div><button className={t.enabled?"toggle on":"toggle"} onClick={()=>toggleToken(t)}>{t.enabled?"Enabled":"Disabled"}</button></div>)}</div>}
       <div className="feature-grid"><div><KeyRound/><b>Self-custody</b><small>Encrypted local vault</small></div><div><Wallet/><b>HD Accounts</b><small>{accounts.length} account(s)</small></div><div><ShieldCheck/><b>Recovery</b><small>12-word phrase</small></div></div>
-      <p className="warning">এটি development build। Network UI, token assets, balance tracking এবং transaction signing এখনো পরবর্তী milestone। বাস্তব funds রাখবেন না।</p>
+      <p className="warning">Development build: transaction signing, send/swap এবং WalletConnect UI এখনো সম্পূর্ণ নয়। বাস্তব funds রাখবেন না।</p>
     </section>}
-    {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
-    <footer>WalletFi · Self-custody first · Never share your recovery phrase</footer>
+    {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice("")}>×</button></div>}<footer>WalletFi · Self-custody first · Never share your recovery phrase</footer>
   </main>;
 }
