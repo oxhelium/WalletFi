@@ -8,7 +8,7 @@ import { inspectErc20Token } from "./walletfi/tokens/erc20";
 import type { VaultPayload, WalletTransaction } from "./walletfi/storage/vault-contract";
 import type { WalletAccount, EvmNetwork, TrackedToken } from "./walletfi/types";
 import { sendWalletAsset } from "./walletfi/transactions/send";
-import { scanIncomingErc20Transfers } from "./walletfi/transactions/incoming";
+import { scanIncomingErc20Transfers, scanIncomingNativeTransfers } from "./walletfi/transactions/incoming";
 import { connectWalletConnect } from "./walletfi/connectors/walletconnect";
 import QRCode from "qrcode";
 import { buildReceiveUri } from "./walletfi/receive/qr";
@@ -145,12 +145,17 @@ export default function App() {
       const discovered:WalletTransaction[]=[];
       for(const network of networks){
         const networkTokens=tokens.filter(t=>t.enabled&&t.chainId===network.chainId);
-        if(!networkTokens.length)continue;
         const provider=new JsonRpcProvider(network.rpcUrls[0],network.chainId);
-        discovered.push(...await scanIncomingErc20Transfers({
-          provider,network,tokens:networkTokens,address:active.address,
-          accountIndex:active.index,existing:statusUpdated
+        discovered.push(...await scanIncomingNativeTransfers({
+          provider,network,address:active.address,accountIndex:active.index,
+          existing:[...statusUpdated,...discovered]
         }));
+        if(networkTokens.length){
+          discovered.push(...await scanIncomingErc20Transfers({
+            provider,network,tokens:networkTokens,address:active.address,
+            accountIndex:active.index,existing:[...statusUpdated,...discovered]
+          }));
+        }
       }
       const next=[...discovered,...statusUpdated].slice(0,300);
       setTransactions(next);await writeVault({transactions:next});
@@ -188,7 +193,7 @@ export default function App() {
       {tab==="receive"&&<div className="tab-content"><h3>Receive Assets</h3><p className="muted">নেটওয়ার্ক নির্বাচন করে QR scan করুন অথবা address কপি করে পাঠান। QR-এ network chain ID যুক্ত থাকে।</p><label className="field">Receiving network<select value={receiveNetwork} onChange={e=>setReceiveNetwork(Number(e.target.value))}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name} · Chain {n.chainId}</option>)}</select></label><div className="receive-card">{receiveQr?<img className="receive-qr" src={receiveQr} alt={"Wallet receive QR for "+(networks.find(n=>n.chainId===receiveNetwork)?.name??"selected network")}/>:<div className="receive-qr-placeholder">Generating QR…</div>}<b>{networks.find(n=>n.chainId===receiveNetwork)?.name??"Selected network"}</b><small>Chain ID: {receiveNetwork}</small><code>{active.address}</code><div className="receive-actions"><button className="secondary" onClick={copyAddress}><Copy size={14}/> Copy address</button><button className="primary" onClick={copyReceiveUri}>Copy payment URI</button></div></div><p className="warning">শুধু নির্বাচিত network-এর asset এই address-এ পাঠান। ভুল network-এ পাঠালে asset হারাতে পারেন। QR-এ amount নির্দিষ্ট করা নেই।</p></div>}
       {tab==="history"&&<div className="tab-content"><div className="row-between"><h3>Transaction History</h3><button className="secondary" disabled={refreshingHistory} onClick={refreshHistory}><RefreshCw size={14}/>{refreshingHistory?"Checking…":"Refresh status"}</button></div>
         {transactions.filter(t=>t.accountIndex===active.index).length===0?<div className="history-empty"><b>No transactions yet</b><small>এই account থেকে পাঠানো transaction এখানে দেখা যাবে।</small></div>:transactions.filter(t=>t.accountIndex===active.index).map(tx=>{const network=networks.find(n=>n.chainId===tx.chainId);return <div className="history-item" key={tx.id}><div className="history-top"><div><b>{tx.direction==="received"?"Received":"Sent"} {tx.assetSymbol}</b><small>{network?.name??("Chain "+tx.chainId)} · {new Date(tx.createdAt).toLocaleString()}</small></div><span className={"tx-status "+tx.status}>{tx.status}</span></div><strong className="history-amount">{tx.direction==="received"?"+":"−"}{tx.amount} {tx.assetSymbol}</strong><small className="history-recipient">{tx.direction==="received"?"From: ":"To: "}{tx.recipient}</small><code>{tx.hash}</code>{tx.blockNumber!==undefined&&<small>Block #{tx.blockNumber}</small>}{network?.blockExplorerUrls?.[0]&&<a href={network.blockExplorerUrls[0]+"/tx/"+tx.hash} target="_blank" rel="noreferrer">View on explorer ↗</a>}</div>;})}
-        <p className="fine">History includes WalletFi sends and recent incoming ERC-20 Transfer logs from the last 10,000 blocks per network. Native-coin incoming transfers and older activity are not indexed.</p>
+        <p className="fine">History includes WalletFi sends and recent incoming ERC-20 Transfer logs (10,000 blocks) and native-coin transfers (1,000 blocks) per network. Older activity is not indexed.</p>
       </div>}
       {tab==="connect"&&<div className="tab-content"><h3>WalletConnect</h3><p className="muted">অন্য wallet বা dApp-এর সঙ্গে WalletConnect session তৈরি করুন। WalletConnect Cloud থেকে নিজের Project ID ব্যবহার করুন।</p>
         <label className="field">WalletConnect Project ID<input value={wcProjectId} onChange={e=>setWcProjectId(e.target.value)} placeholder="Your WalletConnect project ID"/></label>
@@ -201,7 +206,7 @@ export default function App() {
       {tab==="networks"&&<div className="tab-content"><h3>Supported EVM Networks</h3><p className="muted">Built-in network list এবং custom EVM chain যোগ করুন। Custom RPC-এর Chain ID যাচাই করা হয়।</p>{networks.map(n=><div className="network-row" key={n.chainId}><div><b>{n.name}</b><small>Chain ID: {n.chainId} · {n.nativeCurrency.symbol}</small></div><button className="icon-button" title="Remove network" onClick={()=>removeNetwork(n.chainId)}><Trash2 size={15}/></button></div>)}<h3>Add Custom Network</h3><div className="form-grid"><label className="field">Chain ID<input value={networkForm.chainId} onChange={e=>setNetworkForm({...networkForm,chainId:e.target.value})} placeholder="e.g. 11155111"/></label><label className="field">Network name<input value={networkForm.name} onChange={e=>setNetworkForm({...networkForm,name:e.target.value})} placeholder="Sepolia"/></label><label className="field">Native symbol<input value={networkForm.symbol} onChange={e=>setNetworkForm({...networkForm,symbol:e.target.value})} placeholder="ETH"/></label><label className="field">Currency name<input value={networkForm.currencyName} onChange={e=>setNetworkForm({...networkForm,currencyName:e.target.value})} placeholder="Ether"/></label><label className="field full">RPC URL<input value={networkForm.rpc} onChange={e=>setNetworkForm({...networkForm,rpc:e.target.value})} placeholder="https://..."/></label><label className="field full">Block explorer URL (optional)<input value={networkForm.explorer} onChange={e=>setNetworkForm({...networkForm,explorer:e.target.value})} placeholder="https://..."/></label><label className="field">Decimals<input value={networkForm.decimals} onChange={e=>setNetworkForm({...networkForm,decimals:e.target.value})}/></label></div><button className="primary" disabled={busy} onClick={addCustomNetwork}>Verify & Add Network</button></div>}
       {tab==="tokens"&&<div className="tab-content"><h3>Add ERC-20 Token</h3><p className="muted">Network নির্বাচন করে contract address দিন। Name, symbol ও decimals সরাসরি contract থেকে পড়া হবে।</p><label className="field">Network<select value={selectedChain} onChange={e=>setSelectedChain(Number(e.target.value))}>{networks.map(n=><option key={n.chainId} value={n.chainId}>{n.name} ({n.chainId})</option>)}</select></label><label className="field">Token contract address<input value={tokenAddress} onChange={e=>setTokenAddress(e.target.value)} placeholder="0x..."/></label><button className="primary" disabled={busy||!isAddress(tokenAddress)} onClick={addErc20}>{busy?"Reading contract…":"Inspect & Add Token"}</button><h3>Tracked Tokens</h3>{tokens.map(t=><div className="network-row" key={t.chainId+":"+t.address}><div><b>{t.symbol} · {t.name}</b><small>{networks.find(n=>n.chainId===t.chainId)?.name??t.chainId} · {t.address.slice(0,8)}…{t.address.slice(-6)}</small></div><button className={t.enabled?"toggle on":"toggle"} onClick={()=>toggleToken(t)}>{t.enabled?"Enabled":"Disabled"}</button></div>)}</div>}
       <div className="feature-grid"><div><KeyRound/><b>Self-custody</b><small>Encrypted local vault</small></div><div><Wallet/><b>HD Accounts</b><small>{accounts.length} account(s)</small></div><div><ShieldCheck/><b>Recovery</b><small>12-word phrase</small></div></div>
-      <p className="warning">Development build: history stores WalletFi sends and scans recent incoming ERC-20 logs (last 10,000 blocks per network) when enabled tokens are configured. Native-coin incoming history, full historical indexing, swaps and WalletFi wallet-provider mode are not available. Independent security audit is still required; do not use real funds.</p>
+      <p className="warning">Development build: history stores WalletFi sends and scans recent incoming ERC-20 logs (last 10,000 blocks per network) when enabled tokens are configured. Full historical indexing, swaps and WalletFi wallet-provider mode are not available. Independent security audit is still required; do not use real funds.</p>
     </section>}
     {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice("")}>×</button></div>}<footer>WalletFi · Self-custody first · Never share your recovery phrase</footer>
   </main>;
