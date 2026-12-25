@@ -83,7 +83,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       result => {
         setUri(result.data);
         setScanOpen(false);
-        setNotice("QR code পড়া হয়েছে। Pair dApp চাপুন।");
+        setNotice("QR code scanned. Select Pair dApp to continue.");
       },
       { preferredCamera: "environment", highlightScanRegion: true, highlightCodeOutline: true }
     );
@@ -164,7 +164,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
 
   async function initialize() {
     if (!projectId.trim()) throw new Error("WalletConnect remote pairing is unavailable until the app owner configures the project ID.");
-    if (!/^[a-f0-9]{32,}$/i.test(projectId.trim())) throw new Error("Project ID format সঠিক নয়।");
+    if (!/^[a-f0-9]{32,}$/i.test(projectId.trim())) throw new Error("The project ID format is invalid.");
     if (walletRef.current) return walletRef.current;
     if (walletInitRef.current) return walletInitRef.current;
 
@@ -183,13 +183,13 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       wallet.on("session_proposal", (event: any) => {
         if (mounted.current) {
           setProposal(event);
-          setNotice("নতুন dApp connection request এসেছে। যাচাই করে অনুমোদন করুন।");
+          setNotice("A new dApp connection request arrived. Review it before approving.");
         }
       });
       wallet.on("session_request", (event: any) => {
         if (mounted.current) {
           setRequest(event);
-          setNotice("dApp একটি wallet request পাঠিয়েছে।");
+          setNotice("A dApp sent a wallet request.");
         }
       });
       wallet.on("session_delete", () => {
@@ -245,8 +245,8 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         }
       }
       if (mounted.current) setNotice(delivered
-        ? "dApp session-গুলোকে active account পরিবর্তনের event পাঠানো হয়েছে।"
-        : "নতুন account এই session-গুলোতে অনুমোদিত নয়। dApp reconnect করে account অনুমোদন করুন।");
+        ? "Active account change events were sent to the dApp sessions."
+        : "The new account is not authorized in these sessions. Reconnect the dApp to authorize it.");
     })();
   }, [account.address, sessions]);
 
@@ -254,11 +254,11 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     setBusy(true);
     setNotice("");
     try {
-      if (!/^wc:[0-9a-f-]+@2/i.test(uri.trim())) throw new Error("সঠিক WalletConnect v2 URI দিন।");
+      if (!/^wc:[0-9a-f-]+@2/i.test(uri.trim())) throw new Error("Enter a valid WalletConnect v2 URI.");
       const wallet = await initialize();
       await wallet.pair({ uri: uri.trim() });
       setUri("");
-      setNotice("Pairing request পাঠানো হয়েছে। dApp proposal এলে এখানে দেখাবে।");
+      setNotice("Pairing request sent. The dApp proposal will appear here.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "WalletConnect pairing failed.");
     } finally {
@@ -277,18 +277,18 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       const configured = new Set(networks.map(n => "eip155:" + n.chainId));
       const requiredChains = (required.chains ?? []) as string[];
       const unsupportedRequired = requiredChains.filter((chain: string) => !configured.has(chain));
-      if (unsupportedRequired.length) throw new Error("dApp এমন chain চেয়েছে যা WalletFi-তে configured নয়: " + unsupportedRequired.join(", "));
+      if (unsupportedRequired.length) throw new Error("The dApp requested chains that are not configured in WalletFi: " + unsupportedRequired.join(", "));
       const chains = (requestedChains.length ? requestedChains : [...configured]).filter(chain => configured.has(chain));
-      if (!chains.length) throw new Error("কোনো supported EVM chain পাওয়া যায়নি।");
+      if (!chains.length) throw new Error("No supported EVM chain was found.");
       const requestedRequiredMethods = (required.methods ?? []) as string[];
       const requestedRequiredEvents = (required.events ?? []) as string[];
       const unsupportedEvents = requestedRequiredEvents.filter((event: string) => !["accountsChanged", "chainChanged"].includes(event));
-      if (unsupportedEvents.length) throw new Error("dApp-এর required event সমর্থিত নয়: " + unsupportedEvents.join(", "));
+      if (unsupportedEvents.length) throw new Error("A required dApp event is not supported: " + unsupportedEvents.join(", "));
       const unsupportedMethods = requestedRequiredMethods.filter(method => !SUPPORTED_METHODS.includes(method as any));
-      if (unsupportedMethods.length) throw new Error("dApp-এর required method সমর্থিত নয়: " + unsupportedMethods.join(", "));
+      if (unsupportedMethods.length) throw new Error("A required dApp method is not supported: " + unsupportedMethods.join(", "));
       const requestedMethods = [...new Set([...(required.methods ?? []), ...(optional.methods ?? [])])] as string[];
       const methods = SUPPORTED_METHODS.filter(method => requestedMethods.includes(method));
-      if (!methods.length) throw new Error("dApp কোনো সমর্থিত EVM method চায়নি।");
+      if (!methods.length) throw new Error("The dApp did not request any supported EVM methods.");
 
       const session = await walletRef.current.approveSession({
         id: proposal.id,
@@ -303,7 +303,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       });
       setProposal(null);
       refreshSessions(walletRef.current);
-      setNotice("dApp session অনুমোদিত হয়েছে: " + (params.proposer?.metadata?.name ?? session.topic));
+      setNotice("dApp session approved: " + (params.proposer?.metadata?.name ?? session.topic));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Session approval failed.");
     } finally {
@@ -317,7 +317,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     try {
       await walletRef.current.rejectSession({ id: proposal.id, reason: rpcError("User rejected the connection.") });
       setProposal(null);
-      setNotice("Connection request প্রত্যাখ্যান করা হয়েছে।");
+      setNotice("Connection request rejected.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not reject request.");
     } finally {
@@ -345,7 +345,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         // The session may already be expired or disconnected.
       }
       setRequest(null);
-      setNotice("এই session-এর অনুমোদিত account/chain এখন active নয়। সঠিক account নির্বাচন করে dApp-এ নতুন করে connect করুন।");
+      setNotice("The approved account or chain is no longer active in this session. Select the correct account and reconnect the dApp.");
       setBusy(false);
       return;
     }
@@ -407,7 +407,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         response: { id, jsonrpc: "2.0", result }
       });
       setRequest(null);
-      setNotice(method === "eth_sendTransaction" ? "Transaction broadcast হয়েছে। Hash: " + String(result) : "dApp request approved.");
+      setNotice(method === "eth_sendTransaction" ? "Transaction broadcast. Hash: " + String(result) : "dApp request approved.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed.";
       try {
@@ -419,7 +419,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         // The peer may already have expired or disconnected the request.
       }
       setRequest(null);
-      setNotice("Request সম্পন্ন হয়নি: " + message);
+      setNotice("Request failed: " + message);
     } finally {
       setBusy(false);
     }
@@ -434,7 +434,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
         response: { id: request.id, jsonrpc: "2.0", error: rpcError("User rejected the request.") }
       });
       setRequest(null);
-      setNotice("dApp request প্রত্যাখ্যান করা হয়েছে।");
+      setNotice("dApp request rejected.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not reject request.");
     } finally {
@@ -449,7 +449,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       const namespaces = removeSessionAccount(session.namespaces, caipAccount);
       await walletRef.current.updateSession({ topic: session.topic, namespaces });
       refreshSessions(walletRef.current);
-      setNotice("নির্বাচিত account-এর dApp permission প্রত্যাহার করা হয়েছে। dApp update গ্রহণ না করা পর্যন্ত পরিবর্তনটি সম্পূর্ণ নাও হতে পারে।");
+      setNotice("Permission for the selected account was revoked. The change may not complete until the dApp accepts the session update.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Account permission revoke failed.");
     } finally {
@@ -463,7 +463,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     try {
       await walletRef.current.extendSession({ topic });
       refreshSessions(walletRef.current);
-      setNotice("WalletConnect session expiry protocol অনুযায়ী বাড়ানো হয়েছে।");
+      setNotice("WalletConnect session expiry was extended according to protocol.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Session extension failed.");
     } finally {
@@ -477,7 +477,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     try {
       await walletRef.current.disconnectSession({ topic, reason: rpcError("Disconnected by user.") });
       refreshSessions(walletRef.current);
-      setNotice("dApp session disconnect করা হয়েছে।");
+      setNotice("dApp session disconnected.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Disconnect failed.");
     } finally {
@@ -492,7 +492,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
     <div className="network-row"><div><b>Provider status</b><small>{status}</small></div><span className={walletRef.current ? "toggle on" : "toggle"}>{walletRef.current ? "Ready" : "Off"}</span></div>
     <label className="field">WalletConnect URI<input value={uri} onChange={e => setUri(e.target.value)} placeholder="wc:..."/></label>
     <div className="actions"><button className="secondary" disabled={busy} onClick={() => setScanOpen(v => !v)}>{scanOpen ? "Close QR scanner" : "Scan dApp QR"}</button><button className="primary" disabled={busy || !projectId.trim() || !uri.trim()} onClick={pairDapp}>{busy ? "Connecting…" : "Pair dApp"}</button></div>
-    {scanOpen && <div className="qr-scanner-panel"><video ref={videoRef} muted playsInline/><p className="fine">Camera দিয়ে dApp-এর WalletConnect QR code স্ক্যান করুন।</p></div>}
+    {scanOpen && <div className="qr-scanner-panel"><video ref={videoRef} muted playsInline/><p className="fine">Scan the dApp's WalletConnect QR code with your camera.</p></div>}
 
     {requestedDetails && <div className="approval-card">
       <h3>Connection approval</h3>
@@ -500,7 +500,7 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
       {requestedDetails.url && <small>{requestedDetails.url}</small>}
       <small>Requested chains: {requestedDetails.chains.join(", ") || "Not specified"}</small>
       <small>Requested methods: {requestedDetails.methods.join(", ") || "Not specified"}</small>
-      <p className="warning">Approve করলে এই dApp এই wallet-এর সব বর্তমান HD account address দেখতে পারবে; account পরিবর্তনে accountsChanged event পাবে। Transaction ও signature-এর জন্য আলাদা approval লাগবে। নতুন HD account পরে যোগ করলে সেটি স্বয়ংক্রিয়ভাবে পুরোনো session-এ অনুমোদিত হবে না।</p>
+      <p className="warning">Approving shares only the currently selected account address with this dApp. Each transaction and signature requires separate approval. Accounts added later are not automatically authorized in existing sessions.</p>
       <div className="actions"><button className="secondary" disabled={busy} onClick={rejectProposal}>Reject</button><button className="primary" disabled={busy} onClick={approveProposal}>Approve connection</button></div>
     </div>}
 
@@ -523,25 +523,25 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
             {requestCalldataReview && <div className="decoded-call">
               <b>{requestCalldataReview.label}</b>
               <small>{requestCalldataReview.description}</small>
-              <small>Selector-based best-effort decode only; contract ABI/implementation independently verified নয়। একই selector অন্য অর্থেও ব্যবহার হতে পারে।</small>
+              <small>Best-effort selector-based decoding only; the contract ABI and implementation have not been independently verified. The same selector may have different meanings in other contracts.</small>
               {requestCalldataReview.fields.map(field => <div key={field.name}><small>{field.name}</small><code>{field.value}</code></div>)}
               {requestCalldataReview.warning && <p className="warning">{requestCalldataReview.warning}</p>}
             </div>}
-            {!requestCalldataReview && <p className="warning">অজানা বা সমর্থিত নয় এমন contract calldata। নিচের raw hex নিজে যাচাই না করে approve করবেন না।</p>}
+            {!requestCalldataReview && <p className="warning">Unknown or unsupported contract calldata. Do not approve without independently verifying the raw hex below.</p>}
             <pre className="request-json">{requestReview.review.data}</pre>
           </>}
-          {requestReview.review.contractCreation && <p className="warning">এটি একটি contract creation transaction। Bytecode যাচাই না করে অনুমোদন করবেন না।</p>}
+          {requestReview.review.contractCreation && <p className="warning">This is a contract-creation transaction. Do not approve without verifying the bytecode.</p>}
         </>}
       </div>}
       {requestMessageReview?.kind === "personal" && <div className="tx-review"><div><small>Signer</small><code>{requestMessageReview.signer}</code></div><div><small>Message to sign</small><pre className="request-json">{requestMessageReview.message}</pre></div>{requestMessageReview.error && <p className="warning">{requestMessageReview.error}</p>}</div>}
       {requestMessageReview?.kind === "typed" && <div className="tx-review"><div><small>Signer</small><code>{requestMessageReview.signer}</code></div><div><small>Typed data (EIP-712)</small><pre className="request-json">{JSON.stringify(requestMessageReview.typed, null, 2)}</pre></div>{requestMessageReview.error && <p className="warning">{requestMessageReview.error}</p>}</div>}
       {!requestMessageReview && <pre className="request-json">{JSON.stringify(request.params?.request?.params ?? [], null, 2)}</pre>}
-      <p className="warning">Approve করার আগে network, sender, recipient, native value, calldata এবং সম্পূর্ণ signing message যাচাই করুন। অনুমোদিত transaction/signature ফিরিয়ে নেওয়া যায় না।</p>
+      <p className="warning">Before approving, verify the network, sender, recipient, native value, calldata, and full signing message. An approved transaction or signature cannot be reversed.</p>
       <div className="actions"><button className="secondary" disabled={busy} onClick={rejectRequest}>Reject request</button><button className="primary" disabled={busy || (request.params?.request?.method === "eth_sendTransaction" && !!requestReview.error) || !!requestMessageReview?.blocked} onClick={executeRequest}>Approve & execute</button></div>
     </div>}
 
     <h3>Active dApp sessions</h3>
-    {!sessions.length ? <p className="muted">কোনো active dApp session নেই।</p> : sessions.map(session => {
+    {!sessions.length ? <p className="muted">There are no active dApp sessions.</p> : sessions.map(session => {
       const expiry = Number(session.expiry ?? 0);
       const approvedAccounts = (session.namespaces?.eip155?.accounts ?? []) as string[];
       return <div className="approval-card" key={session.topic}>
@@ -557,10 +557,10 @@ export default function WalletProviderPanel({ phrase, account, networks }: Props
           </div>)}
         </div>
         <div className="actions"><button className="secondary" disabled={busy} onClick={() => extendSession(session.topic)}>Extend session</button><button className="secondary" disabled={busy} onClick={() => disconnectSession(session.topic)}>Disconnect</button></div>
-        <p className="fine">একটি chain-এ শেষ অনুমোদিত account সরাতে হলে পুরো session disconnect করুন। Account revoke করতে dApp-কে session update গ্রহণ করতে হবে; ব্যর্থ হলে পুরো session disconnect করুন।</p>
+        <p className="fine">To remove the last approved account on a chain, disconnect the entire session. Account revocation requires the dApp to accept the session update; if it fails, disconnect the full session.</p>
       </div>;
     })}
     {notice && <p className="notice-inline" role="status">{notice}</p>}
-    <p className="fine">WalletConnect relay-এ encrypted protocol messages আদান-প্রদান হয়। Recovery phrase/private key WalletFi থেকে পাঠানো হয় না। dApp metadata যাচাই করুন; session অনুমোদিত account-এর সঙ্গে বাঁধা থাকে, account বদলালে reconnect করুন। এই integration এখনো independent security audit করা হয়নি।</p>
+    <p className="fine">WalletConnect relays encrypted protocol messages. WalletFi never sends your recovery phrase or private key. Verify dApp metadata. Sessions are scoped to the approved account; reconnect after changing accounts. This integration has not received an independent security audit.</p>
   </div>;
 }
