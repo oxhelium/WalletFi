@@ -77,12 +77,6 @@ export default function App() {
     setWalletPhrase(payload.recoveryPhrase);setTonMnemonic(payload.tonMnemonic);setAccounts(restored.length?restored:[deriveAccount(payload.recoveryPhrase)]);setActiveIndex(0);setVaultPassword(unlockPassword);
     setNetworks(payload.networks?.length?payload.networks:defaults);setTokens(payload.tokens??[]);setTransactions(payload.transactions??[]);setUnlockPassword("");setNotice("");setMode("wallet");
   }catch(e){setNotice(e instanceof Error?e.message:"Wallet unlock failed.");}finally{setBusy(false);}}
-  async function saveTonMnemonic(value:string){
-    const normalized=value.trim().toLowerCase().split(/\\s+/).join(" ");
-    await writeVault({tonMnemonic:normalized});
-    setTonMnemonic(normalized);
-    setNotice("TON wallet recovery phrase saved in the encrypted local vault.");
-  }
   async function addAccount(){const nextIndex=Math.max(-1,...accounts.map(a=>a.index))+1,next=[...accounts,deriveAccount(walletPhrase,nextIndex)];setAccounts(next);setActiveIndex(next.length-1);try{await writeVault({accounts:next.map(a=>({index:a.index,label:a.label}))});setNotice("The new account was saved to the encrypted vault.");}catch(e){setNotice(e instanceof Error?e.message:"Account save failed.");}}
   async function saveAccountList(){try{await writeVault({accounts:accounts.map(a=>({index:a.index,label:a.label}))});setNotice("The account list was saved to the encrypted vault.");}catch(e){setNotice(e instanceof Error?e.message:"Could not save accounts.");}}
   async function revealPhrase(){setBusy(true);try{const record=await store.read();if(!record)throw new Error("Vault not found.");const payload=await decryptVault(record,revealPassword);setWalletPhrase(payload.recoveryPhrase);setPhraseVisible(true);setRevealPassword("");setNotice("Never share your recovery phrase.");}catch(e){setNotice(e instanceof Error?e.message:"Password verification failed.");}finally{setBusy(false);}}
