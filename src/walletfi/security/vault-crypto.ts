@@ -12,9 +12,13 @@ function toBase64(bytes: Uint8Array): string {
 function fromBase64(value: string): Uint8Array {
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }
-
+function validateNewPassword(password: string): void {
+  if (password.trim().split(/\s+/).filter(Boolean).length < 6) {
+    throw new Error("Use a wallet password containing at least 6 words.");
+  }
+}
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
-  if (password.length < 10) throw new Error("Wallet password must be at least 10 characters");
+  if (!password) throw new Error("Wallet password is required.");
   const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" },
@@ -26,6 +30,7 @@ async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey>
 }
 
 export async function encryptVault(payload: VaultPayload, password: string): Promise<EncryptedVaultRecord> {
+  validateNewPassword(password);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(password, salt);
@@ -44,6 +49,7 @@ export async function encryptVault(payload: VaultPayload, password: string): Pro
   };
 }
 
+/** Decryption deliberately accepts older WalletFi passwords for backward compatibility. */
 export async function decryptVault(record: EncryptedVaultRecord, password: string): Promise<VaultPayload> {
   if (record.version !== 1 || record.kdf !== "PBKDF2-SHA256" || record.iterations !== ITERATIONS) {
     throw new Error("Unsupported or invalid vault format");
