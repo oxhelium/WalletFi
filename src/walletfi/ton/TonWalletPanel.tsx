@@ -55,7 +55,7 @@ export default function TonWalletPanel({ mnemonic, sharedMnemonic, onNotice }: P
 
   return <div className="tab-content ton-wallet">
     <div className="row-between"><div><h3>TON · Gram Network</h3><p className="muted">One WalletFi recovery phrase · Wallet V4R2 · Mainnet and Testnet</p></div><span className="toggle on">TON enabled</span></div>
-    {isLegacy&&sharedMnemonic&&<div className="warning-card">
+    {mnemonic&&mnemonic.trim().split(/\s+/).length===24&&sharedMnemonic&&<div className="warning-card">
       <b>Legacy TON wallet detected</b>
       <p className="muted">This device has an older separate 24-word TON wallet. It is preserved so existing TON funds remain accessible. You can switch to the unified WalletFi 12-word phrase; the resulting TON address will be different.</p>
       <button className="secondary" onClick={()=>{setUseUnified(v=>!v);setShowPhrase(false);}}>{useUnified?"Use previous TON wallet":"Use unified WalletFi recovery phrase"}</button>
