@@ -30,3 +30,9 @@ WalletFi is a development project and has not undergone an independent security 
 - Read-only JSON-RPC requests are forwarded to the selected network's configured RPC endpoint. That RPC operator can observe the public account address and query details.
 - dApp metadata is untrusted input. Verify the dApp name, URL, transaction destination, value, chain and message before approval. A displayed name or URL is not proof of legitimacy.
 - WalletFi's browser provider is experimental and has not been independently audited. Do not use it with significant real funds.
+
+## dApp chain switching and signing prompts
+- `wallet_switchEthereumChain` is accepted only for a chain already approved in that session and configured in WalletFi. WalletFi emits the WalletConnect `chainChanged` session event; it does not silently add or approve a new chain.
+- `personal_sign` prompts show the message payload and signer. EIP-712 prompts show the structured typed data. Treat all dApp-provided message text and typed data as untrusted.
+- WalletConnect pairing can use a camera QR scan initiated by the user; the camera is stopped when the scanner closes or a code is read.
+- QR camera use requires browser camera permission and a secure context (HTTPS or localhost). Manual URI paste remains available.
